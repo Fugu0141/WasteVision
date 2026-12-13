@@ -1,0 +1,47 @@
+// Browser integration smoke, not an accuracy benchmark. Requires Playwright Chromium.
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+const url="http://127.0.0.1:4175";
+const server=spawn(process.execPath,["node_modules/vite/bin/vite.js","preview","--host","127.0.0.1","--port","4175","--strictPort"],{stdio:"inherit"});
+let browser;
+try {
+  for(let attempt=0;;attempt++) {
+    try{if((await fetch(url+"/benchmark.html")).ok)break;}catch{}
+    if(attempt===50)throw new Error("Vite preview startup failed");
+    await sleep(200);
+  }
+  browser=await chromium.launch({headless:true});
+  const page=await browser.newPage();
+  await page.goto(url+"/benchmark.html");
+  const fixture=await page.evaluate(()=>{
+    const canvas=document.createElement("canvas");canvas.width=480;canvas.height=360;
+    const c=canvas.getContext("2d");
+    c.fillStyle="#eee";c.fillRect(0,0,480,360);
+    c.fillStyle="#4077ad";c.fillRect(175,100,130,220);
+    c.fillRect(215,60,50,40);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const manifest={version:1,images:[{file:"synthetic.png",itemId:"synthetic",boxes:[{label:"bottle",box:[175/480,60/360,130/480,260/360]}]}]};
+  await page.locator("#manifest").setInputFiles({name:"manifest.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(manifest))});
+  await page.locator("#images").setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:Buffer.from(fixture,"base64")});
+  await page.locator("#run").click();
+  await page.waitForFunction(()=>!document.querySelector("#save").disabled||document.querySelector("#status").textContent.startsWith("評価失敗"),null,{timeout:120000});
+  const report=JSON.parse(await page.locator("#output").textContent());
+  assert.equal(report.models.length,3);
+  for(const model of report.models){
+    assert.ok(!model.error,model.id+": "+model.error);
+    assert.equal(model.warmLatency.samples,1);
+    assert.ok(Number.isFinite(model.warmLatency.p95Ms));
+    assert.match(model.sha256,/^[0-9a-f]{64}$/);
+    console.log(model.id,model.bytes,"bytes; single synthetic input",model.warmLatency.p95Ms,"ms");
+  }
+  await writeFile("benchmark-smoke.json",JSON.stringify({fixture:"synthetic; runtime smoke only, not accuracy or speed evidence",...report},null,2));
+}finally{
+  await browser?.close();
+  server.kill();
+  if(server.exitCode===null && server.signalCode===null)await once(server,"exit");
+}

@@ -7,3 +7,4 @@ public/models/*.tflite
 public/models/*.task
 public/decision-wasm/
 public/models/*.litertlm
+benchmark-smoke.json

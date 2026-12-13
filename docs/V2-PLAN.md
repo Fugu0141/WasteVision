@@ -1,6 +1,6 @@
 # WasteVision V2.0 — design and release plan
 
-Date: 2026-12-13. Initial implementation: 2.0.0-pre.1.
+Date: 2026-12-13. Initial implementation: 2.0.0-pre.1; current: 2.0.0-pre.2 (benchmark tooling).
 
 ## Goal
 
@@ -60,7 +60,7 @@ WasteVision's original source remains MIT.
 - pre.1: optional real second-stage analyzer adapter, demo local file selection,
   confidence/margin abstention, detector timing, existing SDK compatibility,
   unit tests. Real WebGPU inference and physical device testing pending.
-- pre.2: image corpus and benchmark runner, compare Lite0/Lite2/SSD,
+- pre.2: [benchmark runner](BENCHMARK.md) implemented for Lite0/Lite2/SSD and optional crop recognition; corpus collection, actual device testing and further models pending. Compare
   RF-DETR Nano and zero-shot vs lightweight supervised classifier; validate
   cold startup, model footprint and battery/thermal load. Collect locally
   licensed waste photos, separate train/validation/test by physical item.

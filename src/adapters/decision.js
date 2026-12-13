@@ -45,6 +45,7 @@ export function interpretWasteChoice(result, { minScore = 0.65, minMargin = 0.20
 export function createDecisionAnalyzer(instance, thresholds = {}) {
   if (typeof instance?.evaluateChoice !== "function") throw new TypeError("DecisionMaker required.");
   let closed = false;
+  let closePromise;
   let queue = Promise.resolve();
   const question = { criteria: { ...WASTE_CHOICES }, normalizePrior: true };
   const analyze = ({crop,signal}) => {
@@ -63,11 +64,12 @@ export function createDecisionAnalyzer(instance, thresholds = {}) {
   };
   return {
     analyze,
-    async close() {
-      if (closed) return;
-      closed = true;
-      await queue;
-      instance.close?.();
+    close() {
+      if (!closePromise) {
+        closed = true;
+        closePromise = queue.then(() => instance.close?.());
+      }
+      return closePromise;
     }
   };
 }

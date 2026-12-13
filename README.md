@@ -1,10 +1,17 @@
 # WasteVision
 
-**V2.0 Preview 1 — Two-stage on-device recognition SDK (experimental)**
+**V2.0 Preview 2 — Two-stage on-device recognition SDK (experimental)**
 
 カメラに映った物体を自動でマークし、**物体ID / 色付きAR風枠 / 画像の自動切り出し / 非同期の認識結果 / 再登場時の結果再表示**を試すJavaScript SDKです。
 
 [**Open mobile demo**](https://fugu0141.github.io/WasteVision/) · [**Technical guide**](docs/AUTO-TRACKING.md)
+
+## What's new / V2.0 Preview 2
+
+- Lite0 / Lite2 / SSD MobileNetV2 を同一画像から比較するローカル評価ページ（`/benchmark.html`）。
+- モデルと画像のSHA-256、初期化・初回・ウォーム推論時間、簡易APと分類のF1・棄却率を記録。
+- 任意の詳細認識モデルも画像クロップ単位で比較可能。
+- [ベンチマークの実行方法・評価上の注意](docs/BENCHMARK.md)
 
 ## What's new / V2.0 Preview 1
 

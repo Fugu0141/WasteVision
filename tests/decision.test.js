@@ -61,3 +61,21 @@ test("rolling metrics omit invalid samples and use recent bounded latency", () =
   metrics.reset();
   assert.equal(metrics.snapshot().samples,0);
 });
+
+test("concurrent close calls await the same active model operation", async () => {
+  let finish;
+  let closes=0;
+  const analyzer=createDecisionAnalyzer({
+    async evaluateChoice(){await new Promise(resolve=>{finish=resolve;});return distribution("paper",.9);},
+    close(){closes++;}
+  });
+  const task=analyzer.analyze({crop:{blob:new Blob(["x"])}});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const first=analyzer.close(),second=analyzer.close();
+  assert.equal(first,second);
+  assert.equal(closes,0);
+  finish();
+  assert.equal(await task,null);
+  await Promise.all([first,second]);
+  assert.equal(closes,1);
+});

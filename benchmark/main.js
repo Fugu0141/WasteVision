@@ -1,0 +1,117 @@
+import { FilesetResolver, ObjectDetector } from "@mediapipe/tasks-vision";
+import { createEmbeddingGemmaAnalyzer, WASTE_CHOICES } from "../src/adapters/decision.js";
+import { createInferenceMetrics } from "../src/metrics.js";
+import { validateManifest, evaluateDetection, evaluateClassification } from "../src/benchmark.js";
+
+const MODELS=[
+  {id:"efficientdet-lite0",file:"efficientdet_lite0.tflite",input:320,precision:"int8"},
+  {id:"efficientdet-lite2",file:"efficientdet_lite2.tflite",input:448,precision:"int8"},
+  {id:"ssd-mobilenet-v2",file:"ssd_mobilenet_v2_float16.tflite",input:256,precision:"float16"}
+];
+const base=import.meta.env.BASE_URL;
+const $=id=>document.getElementById(id);
+const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+const elapsed=start=>performance.now()-start;
+async function detectModel(model,images,files) {
+  const loadStart=performance.now();
+  const response=await fetch(base+"models/"+model.file);
+  if(!response.ok) throw new Error("Model download failed: "+response.status);
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const assetReadMs=elapsed(loadStart);
+  const sha256=await hash(bytes);
+  const initStart=performance.now();
+  const wasm=await FilesetResolver.forVisionTasks(base+"wasm");
+  const detector=await ObjectDetector.createFromOptions(wasm,{
+    baseOptions:{modelAssetBuffer:bytes,delegate:"CPU"},
+    runningMode:"IMAGE",scoreThreshold:0.01,maxResults:100
+  });
+  const initMs=elapsed(initStart), timings=createInferenceMetrics({capacity:images.length});
+  const predictions=Object.create(null);
+  let firstInferenceMs;
+  try {
+    const first=await createImageBitmap(files.get(images[0].file));
+    try {const start=performance.now();detector.detect(first);firstInferenceMs=elapsed(start);}
+    finally{first.close();}
+    for(const item of images) {
+      const bitmap=await createImageBitmap(files.get(item.file));
+      try {
+        const start=performance.now();
+        const result=detector.detect(bitmap);
+        timings.record(elapsed(start));
+        predictions[item.file]=(result.detections??[]).flatMap(d=>{
+          const c=d.categories?.[0],b=d.boundingBox;
+          return c&&b&&b.width>0&&b.height>0?[{label:c.categoryName,score:c.score,
+            box:[b.originX/bitmap.width,b.originY/bitmap.height,b.width/bitmap.width,b.height/bitmap.height]}]:[];
+        });
+      }finally{bitmap.close();}
+      // Yield between images, keep processing sequential.
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    return {...model,delegate:"CPU",bytes:bytes.byteLength,sha256,assetReadMs,initMs,firstInferenceMs,
+      warmLatency:timings.snapshot(),accuracy:evaluateDetection(images,predictions),predictions};
+  }finally{detector.close();}
+}
+
+async function detailModel(file,images,files) {
+  const crops=images.filter(i=>i.detailLabel!==undefined);
+  if(!crops.length) throw new Error("No detailLabel crops");
+  if(crops.some(i=>i.detailLabel!=="unknown"&&(!Object.hasOwn(WASTE_CHOICES,i.detailLabel)||i.detailLabel==="other")))
+    throw new Error("Invalid detailLabel");
+  // Hashing a large model requires a temporary full-size buffer; do this before GPU init.
+  const sha256=await hash(await file.arrayBuffer());
+  const start=performance.now();
+  const analyzer=await createEmbeddingGemmaAnalyzer({wasmPath:base+"decision-wasm",modelFile:file});
+  const initMs=elapsed(start),timings=createInferenceMetrics({capacity:crops.length}),rows=[];
+  try {
+    const warmup=await analyzer.analyze({crop:{blob:files.get(crops[0].file)}});
+    for(const item of crops) {
+      const result=await analyzer.analyze({crop:{blob:files.get(item.file)}});
+      timings.record(result.inferenceMs);
+      rows.push({file:item.file,expected:item.detailLabel,predicted:result.label,
+        candidate:result.candidate,score:result.choiceScore,margin:result.margin});
+    }
+    return {id:"embeddinggemma2-440m",delegate:"GPU",bytes:file.size,sha256,initMs,
+      firstInferenceMs:warmup.inferenceMs,warmLatency:timings.snapshot(),accuracy:evaluateClassification(rows),rows};
+  }finally{await analyzer.close();}
+}
+
+let latest=null;
+$("run").addEventListener("click",async()=>{
+  $("run").disabled=true;$("save").disabled=true;latest=null;$("output").textContent="—";
+  try {
+    const manifestFile=$("manifest").files[0],selected=[...$("images").files],modelFile=$("detail").files[0];
+    if(!manifestFile||!selected.length)throw new Error("マニフェストと画像を選択してください。");
+    const files=new Map(selected.map(f=>[f.name,f]));
+    if(files.size!==selected.length)throw new Error("Duplicate image filenames");
+    const manifest=JSON.parse(await manifestFile.text());
+    const images=validateManifest(manifest,files.keys());
+    const report={schemaVersion:1,createdAt:new Date().toISOString(),sdkVersion:"2.0.0-pre.2",
+      browser:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,
+      deviceMemoryGiB:navigator.deviceMemory??null,modelRuntime:"MediaPipe Tasks Vision 1.2.3 / Decision 1.4.0",
+      manifestSha256:await hash(await manifestFile.arrayBuffer()),imageSha256:Object.create(null),
+      images:images.length,physicalItems:new Set(images.map(i=>i.itemId)).size,
+      settings:{scoreThreshold:.01,maxResults:100,oneWarmup:true},models:[]};
+    for(const i of images) report.imageSha256[i.file]=await hash(await files.get(i.file).arrayBuffer());
+    for(const model of MODELS) {
+      $("status").textContent="評価中: "+model.id;
+      try{report.models.push(await detectModel(model,images,files));}
+      catch(error){report.models.push({...model,error:String(error)});}
+      $("output").textContent=JSON.stringify(report,null,2);
+    }
+    if(modelFile){
+      $("status").textContent="評価中: EmbeddingGemma 2";
+      try{report.models.push(await detailModel(modelFile,images,files));}
+      catch(error){report.models.push({id:"embeddinggemma2-440m",error:String(error)});}
+    }
+    latest=report;$("output").textContent=JSON.stringify(report,null,2);
+    $("status").textContent=report.models.some(m=>m.error)?"完了（一部モデルでエラー）":"評価完了";
+    $("save").disabled=false;
+  }catch(error){$("status").textContent="評価失敗: "+error.message;}
+  finally{$("run").disabled=false;}
+});
+$("save").addEventListener("click",()=>{
+  if(!latest)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(latest,null,2)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="wastevision-benchmark.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
