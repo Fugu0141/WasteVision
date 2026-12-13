@@ -210,3 +210,25 @@ test("stable capture observation is remembered instead of the first incomplete v
   const back=registry.observe([make(changed,"bottle",400)])[0];
   assert.equal(back.id,initial.id);
 });
+
+test("gallery remains bounded and restores a distinct stable view after reload",()=>{
+  const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+  let seq=0;
+  const cfg={storage,idFactory:()=>String(++seq)};
+  const one=createObjectRegistry(cfg);
+  const first=one.observe([make(red)])[0];one.attach(first.id,{label:"cached"});
+  const changed={...red,hash:"1".repeat(32)+"0".repeat(32)};
+  for(let i=0;i<5;i++)one.observe([make(changed)]);
+  const otherViews=[8,16,24,40,48];
+  for(const bits of otherViews){
+    const d={...red,hash:"1".repeat(bits)+"0".repeat(64-bits)};
+    for(let i=0;i<3;i++)one.observe([make(d)]);
+  }
+  one.suspend();
+  const stored=JSON.parse(map.get("wastevision:objects:v1")).records.find(x=>x.id===first.id);
+  assert.ok(stored.views.length<=4);
+  assert.equal(stored.views[0].hash,red.hash);
+  const Two=createObjectRegistry(cfg);
+  const match=Two.observe([make(stored.views.at(-1),"cup",420)])[0];
+  assert.equal(match.id,first.id);
+});

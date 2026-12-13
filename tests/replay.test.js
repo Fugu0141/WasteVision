@@ -16,10 +16,10 @@ test("reference replay detects the existing identical-descriptor false reuse",as
   assert.equal(r.memory.falseReuseEpisodes,1);
   assert.equal(r.requests.byItem.B,undefined);
 });
-test("reference replay records label-change miss and distinguishes another appearance",async()=>{
+test("reference replay restores label-change and distinguishes another appearance",async()=>{
   const a=await run("same-item-label-change"),b=await run("different-color-replacement");
-  assert.equal(a.memory.correctRestorations,0);
-  assert.equal(a.requests.byItem.A,2);
+  assert.equal(a.memory.correctRestorations,1);
+  assert.equal(a.requests.byItem.A,1);
   assert.equal(b.memory.falseReuseEpisodes,0);
   assert.equal(b.requests.byItem.B,1);
 });
@@ -38,4 +38,20 @@ test("short-gap replay restores known result without another request",async()=>{
   const r=await run("short-gap-return");
   assert.equal(r.memory.correctRestorations,1);
   assert.equal(r.requests.calls,1);
+});
+
+test("motion tracking keeps ID on a nearby non-overlapping box",async()=>{
+  const r=await run("continuous-motion-jump");
+  assert.equal(r.tracking.consecutiveMatchedIdSwitches,0);
+  assert.equal(r.requests.calls,1);
+});
+test("stable additional view can restore the same individual",async()=>{
+  const r=await run("alternate-view-return");
+  assert.equal(r.memory.correctRestorations,1);
+  assert.equal(r.requests.calls,1);
+});
+test("two simultaneous indistinguishable arrivals must not steal the old result",async()=>{
+  const r=await run("simultaneous-ambiguous-twins");
+  assert.equal(r.memory.allWrongReuseEpisodes,0);
+  assert.equal(r.requests.calls,3);
 });

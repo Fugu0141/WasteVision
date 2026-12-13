@@ -13,12 +13,12 @@ export function intersectionOverUnion(a,b) {
  * Reduces label flicker; does NOT improve model classification accuracy.
  */
 export function createTemporalStabilizer({
-  minObservations=3, windowSize=5, maxMisses=1, iouThreshold=0.3
+  minObservations=3, windowSize=5, maxMisses=1, iouThreshold=0.3, classAgnostic=false
 }={}) {
   if (!Number.isInteger(minObservations)||minObservations<1||
       !Number.isInteger(windowSize)||windowSize<minObservations||
       !Number.isInteger(maxMisses)||maxMisses<0||
-      !Number.isFinite(iouThreshold)||iouThreshold<=0||iouThreshold>1) {
+      !Number.isFinite(iouThreshold)||iouThreshold<=0||iouThreshold>1||typeof classAgnostic!=="boolean") {
     throw new RangeError("Invalid temporal stabilizer options.");
   }
   let tracks=[],nextId=1;
@@ -59,16 +59,16 @@ export function createTemporalStabilizer({
       for(const item of track.history)votes.set(item.object,(votes.get(item.object)??0)+1);
       const ranking=[...votes].sort((a,b)=>b[1]-a[1]);
       const winner=ranking[0];
-      if(!winner||winner[1]<minObservations||
-          (ranking[1]&&ranking[1][1]===winner[1]))continue;
-      const label=winner[0];
+      if(classAgnostic?track.history.length<minObservations:
+          (!winner||winner[1]<minObservations||(ranking[1]&&ranking[1][1]===winner[1])))continue;
+      const label=classAgnostic?track.latest.object:winner[0];
       stable.push({
         object:label,
         // Do not attribute a different class's score to this stable class.
         objectConfidence:track.latest.object===label?track.latest.objectConfidence:null,
         ...resolveMaterialHint(label),
         boundingBox:{...track.box},
-        stability:{observations:winner[1],window:track.history.length}
+        stability:{observations:classAgnostic?track.history.length:winner[1],window:track.history.length}
       });
     }
     return stable;

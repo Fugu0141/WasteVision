@@ -1,3 +1,4 @@
+import { version as sdkVersion } from "../package.json";
 import { FilesetResolver,ObjectDetector } from "@mediapipe/tasks-vision";
 import { validateSequenceManifest,extractSequence,scoreExtractedSequence } from "../src/sequence.js";
 import { REPLAY_PROFILE } from "../src/replay.js";
@@ -23,9 +24,9 @@ $("run").addEventListener("click",async()=>{
     const manifest=JSON.parse(await mf.text()),sequences=validateSequenceManifest(manifest,files.keys());
     const scoreThreshold=Number($("threshold").value);
     if(!Number.isFinite(scoreThreshold)||scoreThreshold<0||scoreThreshold>1)throw new Error("Invalid threshold");
-    const report={version:1,sdkVersion:"2.0.0-pre.3",modelRuntime:"MediaPipe Tasks Vision 1.2.3",browser:navigator.userAgent,
+    const report={version:1,sdkVersion,modelRuntime:"MediaPipe Tasks Vision 1.2.3",browser:navigator.userAgent,
       hardwareConcurrency:navigator.hardwareConcurrency,manifestSha256:await hash(await mf.arrayBuffer()),
-      exhaustiveTargets:manifest.exhaustiveTargets,profile:REPLAY_PROFILE,settings:{scoreThreshold,runningMode:"VIDEO",delegate:"CPU"},inputHashes:[],models:[]};
+      exhaustiveTargets:manifest.exhaustiveTargets,profile:REPLAY_PROFILE,settings:{scoreThreshold,runningMode:"VIDEO",delegate:"CPU",temporalClassAgnostic:true},inputHashes:[],models:[]};
     for(const filename of new Set(sequences.flatMap(s=>s.frames.map(f=>f.file))))report.inputHashes.push(await hash(await files.get(filename).arrayBuffer()));
     report.inputHashes.sort();
     const replayExports=[];

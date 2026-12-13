@@ -1,6 +1,6 @@
 {
   "name": "waste-vision",
-  "version": "2.0.0-pre.3",
+  "version": "2.0.0-rc.1",
   "private": true,
   "description": "On-device object recognition SDK with temporal stabilization",
   "type": "module",

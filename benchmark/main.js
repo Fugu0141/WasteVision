@@ -1,3 +1,4 @@
+import { version as sdkVersion } from "../package.json";
 import { FilesetResolver, ObjectDetector } from "@mediapipe/tasks-vision";
 import { createEmbeddingGemmaAnalyzer, WASTE_CHOICES } from "../src/adapters/decision.js";
 import { createInferenceMetrics } from "../src/metrics.js";
@@ -100,7 +101,7 @@ $("run").addEventListener("click",async()=>{
     const settings=task==="trash-detection"?{scoreThreshold:Number($("threshold").value),maxResults:5,oneWarmup:true}:
       task==="waste-proposal"?{scoreThreshold:.35,maxResults:Number($("proposalBudget").value),oneWarmup:true}:{scoreThreshold:.01,maxResults:100,oneWarmup:true};
     if(!Number.isFinite(settings.scoreThreshold)||settings.scoreThreshold<0||settings.scoreThreshold>1)throw new Error("無効な検出しきい値");
-    const report={schemaVersion:1,task,dataset:manifest.dataset??null,createdAt:new Date().toISOString(),sdkVersion:"2.0.0-pre.3",
+    const report={schemaVersion:1,task,dataset:manifest.dataset??null,createdAt:new Date().toISOString(),sdkVersion,
       browser:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,
       deviceMemoryGiB:navigator.deviceMemory??null,modelRuntime:"MediaPipe Tasks Vision 1.2.3 / Decision 1.4.0",
       manifestSha256:await hash(await manifestFile.arrayBuffer()),imageSha256:Object.create(null),

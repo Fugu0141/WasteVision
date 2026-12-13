@@ -81,3 +81,21 @@ test("short disappearance of a known object does not trigger another crop or ana
  assert.equal(crops,1);assert.equal(calls,1);
  pipeline.dispose();
 });
+
+test("failed analysis is retried with cooldown and bounded attempts",async()=>{
+  let time=0,calls=0;
+  const pipeline=createAutoRecognition({video:{},sample:()=>desc,
+    capture:async()=>({blob:new Blob(["jpg"])}),
+    analyze:async()=>{calls++;return null;},
+    maxAttempts:2,retryDelayMs:1000,now:()=>time});
+  for(let i=0;i<3;i++)pipeline.ingest(detect);
+  await tick();const id=pipeline.visible[0].id;
+  assert.equal(calls,1);assert.equal(pipeline.visible[0].status,"unresolved");
+  time=900;pipeline.ingest(detect);await tick();assert.equal(calls,1);
+  time=1000;pipeline.ingest(detect);await tick();assert.equal(calls,2);
+  time=10000;for(let i=0;i<6;i++)pipeline.ingest(detect);await tick();assert.equal(calls,2);
+  assert.equal(pipeline.visible[0].id,id);
+  assert.equal(pipeline.retry(id),true);
+  pipeline.ingest(detect);await tick();assert.equal(calls,3);
+  pipeline.dispose();
+});

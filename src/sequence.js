@@ -31,7 +31,7 @@ export function validateSequenceManifest(manifest,filenames) {
 // downstream scorer. Two paths isolate the impact of temporal stabilization.
 export async function extractSequence({sequence,loadFrame,detect,sample=sampleImageAppearance,onProgress=()=>{}}){
   const rawFrames=[],stableFrames=[];
-  const stabilizer=createTemporalStabilizer({minObservations:3,windowSize:5});
+  const stabilizer=createTemporalStabilizer({minObservations:3,windowSize:5,classAgnostic:true});
   const inference=createInferenceMetrics({capacity:sequence.frames.length});
   const processing=createInferenceMetrics({capacity:sequence.frames.length});
   let dimensions=null,invalidCrops=0;

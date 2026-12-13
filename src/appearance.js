@@ -70,6 +70,13 @@ export function sampleAppearance(video, boundingBox, options = {}) {
   return sampleImageAppearance(video,boundingBox,video?.videoWidth,video?.videoHeight,options);
 }
 
+// A pipeline owns one tiny sampling canvas instead of allocating a new canvas
+// for each object/frame. The descriptor contains numbers only.
+export function createAppearanceSampler({createCanvas=()=>document.createElement("canvas")}={}){
+  let canvas;
+  return (video,box)=>sampleAppearance(video,box,{createCanvas:()=>canvas??=createCanvas()});
+}
+
 // Shared pixel path for video and offline image-sequence evaluation.
 export function sampleImageAppearance(image, boundingBox, width, height, {
   createCanvas = () => document.createElement("canvas")
@@ -77,8 +84,8 @@ export function sampleImageAppearance(image, boundingBox, width, height, {
   const box = clampBox(boundingBox, width, height, 0.08);
   if (!box) return null;
   const canvas = createCanvas();
-  canvas.width = 9;
-  canvas.height = 8;
+  if (canvas.width !== 9) canvas.width = 9;
+  if (canvas.height !== 8) canvas.height = 8;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(image, box.x, box.y, box.width, box.height, 0, 0, 9, 8);

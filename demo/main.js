@@ -104,7 +104,7 @@ const pipeline=createAutoRecognition({
   },
   maxConcurrent:2,
   analyze:async (request)=>{
-    if(detailAnalyzer) return detailAnalyzer.analyze(request);
+    if(detailAnalyzer){const result=await detailAnalyzer.analyze(request);return result?.label==="unknown"?null:result;}
     return {label:request.localLabel ?? "unknown", material:"unknown",
       needsConfirmation:true, source:"local_detector_label_only"};
   },
@@ -186,6 +186,7 @@ startButton.addEventListener("click",async()=>{
         };
       },
       fps:5,
+      temporal:{minObservations:3,windowSize:5,classAgnostic:true},
       onCameraReady:()=>{
         status.textContent="カメラ接続成功。端末内AIを初期化しています…";
       },

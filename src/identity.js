@@ -48,8 +48,26 @@ const publicRecord = (record) => ({
 });
 const validDescriptor = d =>
   d?.version === 1 && Array.isArray(d.histogram) &&
-  d.histogram.length === 12 && typeof d.hash === "string" &&
-  d.hash.length === 64 && d.aspect > 0;
+  d.histogram.length === 12 && d.histogram.every(v=>Number.isFinite(v)&&v>=0&&v<=1) &&
+  typeof d.hash === "string" && /^[01]{64}$/.test(d.hash) && Number.isFinite(d.aspect) && d.aspect>0;
+const validBox=b=>b&&[b.x,b.y,b.width,b.height].every(Number.isFinite)&&b.width>0&&b.height>0;
+const galleryLimit=4;
+const centerDistance=(a,b)=>Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2)/
+  Math.max(Math.hypot(a.width,a.height),Math.hypot(b.width,b.height));
+const predictedBox=(r,frame)=>{
+  const b=r.boundingBox,v=r.velocity??{x:0,y:0};
+  const dt=Math.min(2,Math.max(1,frame-r.seenFrame));
+  return {...b,x:b.x+v.x*dt,y:b.y+v.y*dt};
+};
+const remembered=(r,d)=>Math.min(...(r.views??[r.descriptor]).map(v=>appearanceDistance(v,d)));
+function rememberView(r,d){
+  const distance=remembered(r,d);
+  // The original stable evidence stays in the gallery. Only add a different
+  // view observed through reliable spatial continuity, never an isolated hit.
+  if(distance<.035||distance>.24||appearanceDistance(r.descriptor,d)>.32)return;
+  r.views=[...(r.views??[r.descriptor]),d];
+  if(r.views.length>galleryLimit)r.views.splice(1,1);
+}
 
 export function createObjectRegistry({
   storage = null,
@@ -71,7 +89,7 @@ export function createObjectRegistry({
   let frame = 0;
   let storageState=storage?"unverified":"disabled",persistedCount=null,lastPersistAt=-Infinity;
   let expired=0,evictedKnown=0,evictedOther=0;
-  const emptyCounts=()=>({tracked:0,reidentified:0,newIds:0,labelRejected:0,appearanceRejected:0,ambiguousRejected:0});
+  const emptyCounts=()=>({tracked:0,motionTracked:0,reidentified:0,newIds:0,labelRejected:0,appearanceRejected:0,ambiguousRejected:0,viewsAdded:0});
   let lastObservation=emptyCounts(),totals=emptyCounts();
 
   const persist = () => {
@@ -82,7 +100,7 @@ export function createObjectRegistry({
         .sort((a,b)=>b.lastSeen-a.lastSeen)
         .slice(0,maxObjects).map(r => ({
           id:r.id, localLabel:r.localLabel, descriptor:r.descriptor,
-          metadata:r.metadata, lastSeen:r.lastSeen
+          metadata:r.metadata, lastSeen:r.lastSeen, views:(r.views??[r.descriptor]).slice(0,galleryLimit)
         }));
       storage.setItem(storageKey,JSON.stringify({version:savedVersion,records:entries}));
       storageState="available";persistedCount=entries.length;lastPersistAt=now();
@@ -103,6 +121,8 @@ export function createObjectRegistry({
         if(now()-item.lastSeen>ttlMs){expired++;continue;}
         records.set(item.id,{
           ...item, status:"known", boundingBox:null,
+          views:[item.descriptor,...(Array.isArray(item.views)?item.views.slice(0,galleryLimit).filter(validDescriptor).filter(v=>appearanceDistance(v,item.descriptor)>.001):[])].slice(0,galleryLimit),
+          lastDescriptor:item.descriptor,velocity:null,
           seenCount:0,seenFrame:-1,reidentified:false
         });
       }
@@ -139,42 +159,74 @@ export function createObjectRegistry({
     pruneExpired();
     frame++;
     lastObservation=emptyCounts();
-    const items=observations.filter(item=>item.boundingBox&&validDescriptor(item.descriptor));
+    const items=observations.filter(item=>validBox(item.boundingBox)&&validDescriptor(item.descriptor));
     const assigned=new Map(),used=new Set();
     const edges=[];
-    // First reserve spatially continuous tracks across the whole frame.
-    // A new arrival must not steal a record from a later visible observation.
+    // First assign spatially continuous tracks globally. Predict short motion
+    // using bounded displacement; never display extrapolated boxes as detections.
     items.forEach((item,index)=>{
       for(const r of records.values()){
         if(r.seenFrame<0||r.seenFrame<frame-3||!r.boundingBox)continue;
-        const iou=intersectionOverUnion(r.boundingBox,item.boundingBox);
-        if(iou>0.24&&appearanceDistance(r.descriptor,item.descriptor)<0.28)edges.push({r,index,iou});
+        const box=item.boundingBox,predicted=predictedBox(r,frame);
+        const iou=intersectionOverUnion(r.boundingBox,box);
+        const predictedIoU=intersectionOverUnion(predicted,box);
+        const d=appearanceDistance(r.lastDescriptor??r.descriptor,item.descriptor);
+        const anchorDistance=remembered(r,item.descriptor);
+        const nearby=centerDistance(predicted,box);
+        // A small, non-overlapping motion may still be continuous if appearance
+        // agrees strongly; arbitrary distant jumps do not use this path.
+        const spatial=iou>.24&&d<.28&&anchorDistance<.32;
+        const motion=frame-r.seenFrame<=2&&anchorDistance<.24&&
+          ((predictedIoU>.25&&d<.18)||(nearby<.65&&d<=.075));
+        if(!spatial&&!motion)continue;
+        const score=.65*Math.max(iou,predictedIoU)+.2*(1-Math.min(1,nearby))+.15*(1-d);
+        edges.push({r,index,score,motion:!spatial,reliable:iou>.28&&d<=.17});
       }
     });
-    edges.sort((a,b)=>b.iou-a.iou);
-    for(const {r,index} of edges){
+    edges.sort((a,b)=>b.score-a.score);
+    for(const edge of edges){
+      const {r,index}=edge;
       if(assigned.has(index)||used.has(r.id))continue;
-      assigned.set(index,{r,reacquired:false});used.add(r.id);lastObservation.tracked++;
+      // Weak motion-only associations must be unambiguous in both directions.
+      if(edge.motion&&edges.some(other=>other!==edge&&(other.index===index||other.r.id===r.id)&&Math.abs(other.score-edge.score)<.04))continue;
+      assigned.set(index,{r,reacquired:false,reliable:edge.reliable});
+      used.add(r.id);lastObservation.tracked++;
+      if(edge.motion)lastObservation.motionTracked++;
     }
+
+    // Class labels are not identities. Rank ALL remembered candidates, not
+    // only matching labels. Require stronger visual evidence for label change.
+    const rankings=new Map();
     items.forEach((item,index)=>{
       if(assigned.has(index))return;
-      // A single missed observation is enough to be out of sight. The old
-      // three-frame exclusion prevented short-gap returns at a new location.
       const candidates=[...records.values()]
         .filter(r=>(r.metadata||r.status==="pending"||r.status==="captured")&&!used.has(r.id)&&
           (r.seenFrame<0||r.seenFrame<frame-1))
-        .map(r=>({r,d:appearanceDistance(r.descriptor,item.descriptor)}));
-      const sameLabel=c=>!c.r.localLabel||!item.object||c.r.localLabel===item.object;
-      const ranked=candidates.filter(sameLabel).sort((a,b)=>a.d-b.d);
-      const first=ranked[0];
-      if(first&&first.d<=reidentifyThreshold&&(!ranked[1]||ranked[1].d-first.d>=minMargin)){
-        assigned.set(index,{r:first.r,reacquired:true});used.add(first.r.id);lastObservation.reidentified++;
-      }else{
-        if(first&&first.d<=reidentifyThreshold)lastObservation.ambiguousRejected++;
-        else if(candidates.some(c=>!sameLabel(c)&&c.d<=reidentifyThreshold))lastObservation.labelRejected++;
-        else if(candidates.length)lastObservation.appearanceRejected++;
-      }
+        .map(r=>({r,d:remembered(r,item.descriptor),sameLabel:!r.localLabel||!item.object||r.localLabel===item.object}))
+        .sort((a,b)=>a.d-b.d);
+      rankings.set(index,candidates);
     });
+    for(const [index,ranked] of rankings){
+      const first=ranked[0];
+      if(!first)continue;
+      const threshold=first.sameLabel?reidentifyThreshold:Math.min(reidentifyThreshold,.075);
+      if(first.d>threshold){
+        if(!first.sameLabel&&first.d<=reidentifyThreshold)lastObservation.labelRejected++;
+        else lastObservation.appearanceRejected++;
+        continue;
+      }
+      // Margin is checked over every remembered candidate AND every unmatched
+      // observation. Two similar arrivals cannot race to claim one cached ID.
+      const ambiguousRecord=ranked[1]&&ranked[1].d-first.d<minMargin;
+      const ambiguousObservation=[...rankings].some(([otherIndex,other])=>otherIndex!==index&&
+        other.some(c=>c.r.id===first.r.id&&c.d-first.d<minMargin));
+      if(ambiguousRecord||ambiguousObservation||used.has(first.r.id)){
+        lastObservation.ambiguousRejected++;
+        continue;
+      }
+      assigned.set(index,{r:first.r,reacquired:true,reliable:false});
+      used.add(first.r.id);lastObservation.reidentified++;
+    }
     let knownSeen=false;
     const visible=[];
     items.forEach((item,index)=>{
@@ -183,25 +235,40 @@ export function createObjectRegistry({
       if(!best){
         best={
           id:idFactory(),localLabel:item.object??null,metadata:null,
-          descriptor:item.descriptor,status:"observing",
+          descriptor:item.descriptor,views:[item.descriptor],lastDescriptor:item.descriptor,velocity:null,status:"observing",
           seenCount:0,seenFrame:-1,lastSeen:now(),
           reidentified:false,boundingBox:null
         };
         records.set(best.id,best);
         lastObservation.newIds++;
       }
+      const consecutive=best.seenFrame===frame-1;
       best.reidentified=match?.reacquired===true;
-      best.seenCount=(best.seenFrame===frame-1)?best.seenCount+1:1;
+      best.seenCount=consecutive?best.seenCount+1:1;
+      if(consecutive&&best.boundingBox&&!best.reidentified){
+        const previous=best.boundingBox,current=item.boundingBox;
+        const dx=current.x+current.width/2-previous.x-previous.width/2;
+        const dy=current.y+current.height/2-previous.y-previous.height/2;
+        const maxStep=Math.max(current.width,current.height,previous.width,previous.height)*.7;
+        const length=Math.hypot(dx,dy),factor=length>maxStep?maxStep/length:1;
+        const old=best.velocity;
+        best.velocity={x:old ? .3*old.x+.7*dx*factor : dx*factor,y:old ? .3*old.y+.7*dy*factor : dy*factor};
+      }else best.velocity=null;
       best.seenFrame=frame;
       best.lastSeen=now();
       best.boundingBox={...item.boundingBox};
       if(!best.localLabel&&item.object)best.localLabel=item.object;
-      if(!best.metadata&&best.status!=="pending"&&best.status!=="captured"){
-        best.status="observing";
+      if(!best.metadata&&best.status==="observing"){
         // Remember the stable capture observation rather than freezing the
         // often partial first crop forever. Once pending/known, do not drift.
-        if(best.seenCount===minObservations)best.descriptor=item.descriptor;
+        if(best.seenCount===minObservations){best.descriptor=item.descriptor;best.views=[item.descriptor];}
       }
+      if((best.metadata||best.status==="pending"||best.status==="captured")&&best.seenCount>=minObservations&&consecutive&&match?.reliable){
+        const before=best.views;
+        rememberView(best,item.descriptor);
+        if(best.views!==before)lastObservation.viewsAdded++;
+      }
+      best.lastDescriptor=item.descriptor;
       if(best.metadata)knownSeen=true;
       visible.push(best);
     });
@@ -242,6 +309,8 @@ export function createObjectRegistry({
       r.boundingBox=null;
       r.seenCount=0;
       r.seenFrame=-1;
+      r.velocity=null;
+      r.lastDescriptor=r.descriptor;
       r.reidentified=false;
     }
     persist();
@@ -263,7 +332,7 @@ export function createObjectRegistry({
     diagnostics(){
       pruneExpired();
       return {total:records.size,known:[...records.values()].filter(r=>r.metadata).length,
-        maxObjects,ttlMs,storageState,persistedCount,expired,evictedKnown,evictedOther,lastObservation:{...lastObservation},totals:{...totals}};
+        maxObjects,ttlMs,storageState,persistedCount,expired,evictedKnown,evictedOther,storedViews:[...records.values()].reduce((n,r)=>n+(r.views?.length??1),0),lastObservation:{...lastObservation},totals:{...totals}};
     },
     list:snapshots,
     get minObservations(){return minObservations;}
