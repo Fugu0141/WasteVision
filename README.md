@@ -1,12 +1,22 @@
 # WasteVision
 
-**v0.4 — Local object memory and non-blocking auto-recognition SDK (experimental)**
+**V2.0 Preview 1 — Two-stage on-device recognition SDK (experimental)**
 
 カメラに映った物体を自動でマークし、**物体ID / 色付きAR風枠 / 画像の自動切り出し / 非同期の認識結果 / 再登場時の結果再表示**を試すJavaScript SDKです。
 
 [**Open mobile demo**](https://fugu0141.github.io/WasteVision/) · [**Technical guide**](docs/AUTO-TRACKING.md)
 
-## What's new / v0.4
+## What's new / V2.0 Preview 1
+
+- 既存の検出・ID追跡を残し、切り出し画像を別のAIで分類する二段階構成。
+- Google MediaPipe Decision Maker 1.4.0 + EmbeddingGemma 2 Text Vision 440M をオプションで利用（WebGPU必須、モデルは約388MB）。
+- モデルファイルを選択しない場合は従来の検出ラベルのみ。モデルは自動ダウンロードしません。
+- 不確実な分類は unknown とし、材質は常に未確定。実機のモデル推論と精度は未検証。
+- 検出推論時間の中央値・p95を表示。性能改善の証明には実機比較が必要です。
+
+詳細: [V2.0 設計・ロードマップ](docs/V2-PLAN.md)
+
+## v0.4から継続する機能
 
 - **撮影ボタンは不要**：検出物体が3フレーム連続して見つかれば、その領域だけを最大640pxのJPEGに自動切り出しします。
 - **非同期**：アプリ側が渡す解析関数にJPEGを渡し、返信を待つ間もカメラ映像・AR表示は止めません。返信したメタデータは元の物体IDへ付与します。
@@ -15,7 +25,7 @@
 - **端末内保存**：記録したID・特徴量・結果をブラウザのlocalStorageに最大24時間保存。**元画像とJPEGは保存しません。** 画面から記録を消去できます。
 - **AIは交換可能**：標準SDK自身は写真を外部に送信しません。都立AIなどの通信は別の任意拡張です。
 
-**デモの非同期返信は実AIによる解析ではありません。** 物体検出済みのラベルを約1秒後に返す動作確認用のモックです。新しいAIモデルの精度改善を主張するものではありません。
+詳細認識モデルなしの場合は物体検出済みラベルを記録します。モデルを選択した場合は実AIを呼び出す新しい実験経路を使用します。精度改善は実機・データセットでの検証待ちです。
 
 ## SDK imports
 
@@ -25,6 +35,8 @@
 | waste-vision/identity | Optional local object ID registry, reidentification, localStorage |
 | waste-vision/appearance | Optional color/texture descriptor and local cropped JPEG |
 | waste-vision/extensions/auto-recognition | Optional asynchronous crop-to-metadata linking |
+| waste-vision/adapters/decision | Optional local image-choice analyzer |
+| waste-vision/metrics | Rolling detection latency metrics |
 | waste-vision/geometry | Pixel-level geometry from masks |
 | waste-vision/extensions/segmentation | Optional tap-guided segmentation (former v0.3 experiment) |
 | waste-vision/extensions/hybrid | Optional remote AI transport (excluded from default demo) |
@@ -117,7 +129,7 @@ npm test
 npm run build
 ~~~
 
-**Experimental / v0.4** — API and package design may evolve.
+**Experimental / V2.0 Preview 1** — API and package design may evolve.
 
 ## License
 

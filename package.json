@@ -1,6 +1,6 @@
 {
   "name": "waste-vision",
-  "version": "0.4.0",
+  "version": "2.0.0-pre.1",
   "private": true,
   "description": "On-device object recognition SDK with temporal stabilization",
   "type": "module",
@@ -11,7 +11,9 @@
     "./geometry": "./src/geometry.js",
     "./identity": "./src/identity.js",
     "./appearance": "./src/appearance.js",
-    "./extensions/auto-recognition": "./src/extensions/auto-recognition.js"
+    "./extensions/auto-recognition": "./src/extensions/auto-recognition.js",
+    "./adapters/decision": "./src/adapters/decision.js",
+    "./metrics": "./src/metrics.js"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -22,6 +24,7 @@
     "prepare:segmentation": "node scripts/prepare-segmentation.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-decision": "1.4.0",
     "@mediapipe/tasks-vision": "1.2.3"
   },
   "devDependencies": {

@@ -1,5 +1,8 @@
 // Display-only translations: the SDK's canonical machine-readable keys stay English.
 const JA=Object.freeze({
+  "pet bottle":"ペットボトル","glass bottle":"ガラス瓶","metal can":"金属缶",
+  "paper carton":"紙パック・紙容器",paper:"紙","plastic packaging":"プラスチック包装",
+  "food scraps":"食品くず",battery:"電池",other:"その他",unknown:"不明",
   bottle:"ボトル",cup:"カップ","wine glass":"ワイングラス",
   fork:"フォーク",knife:"ナイフ",spoon:"スプーン",bowl:"ボウル",
   book:"本",umbrella:"傘","cell phone":"スマートフォン",

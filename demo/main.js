@@ -1,6 +1,8 @@
 import {
   createMediaPipeDetector, createWasteScanner, getObjectDisplayName
 } from "../src/index.js";
+import { createEmbeddingGemmaAnalyzer } from "../src/adapters/decision.js";
+import { createInferenceMetrics } from "../src/metrics.js";
 import { drawTrackedOverlay } from "../src/overlay.js";
 import { createObjectRegistry } from "../src/identity.js";
 import { createAutoRecognition } from "../src/extensions/auto-recognition.js";
@@ -12,6 +14,12 @@ const startButton = $("start");
 const stopButton = $("stop");
 const modelMode = $("modelMode");
 const status = $("status");
+const decisionModel = $("decisionModel");
+const resetModel = $("resetModel");
+const metrics = createInferenceMetrics();
+const performanceNote = $("performance");
+let detailAnalyzer = null;
+let detailModelFile = null;
 const primary = $("primary");
 const results = $("results");
 const json = $("json");
@@ -58,13 +66,16 @@ function updateMemoryUi({visible,records}) {
       (r.localLabel||"unknown");
     li.textContent="● "+labels[r.status]+" / #"+r.id.slice(0,8)+
       " / "+getObjectDisplayName(knownLabel)+
+      (r.metadata?.source==="embeddinggemma2_decision_experimental"
+        ? " / 詳細認識候補 "+Math.round(r.metadata.choiceScore*100)+"%（未校正）" : "")+
       (r.reidentified?"（再登場）":"");
     tracked.append(li);
   }
   json.textContent=JSON.stringify({
     activeObjects:visible,
     storedObjects:records.map(({boundingBox,...r})=>r),
-    provider:"demo_local_label_only"
+    activeProvider:detailAnalyzer ? "embeddinggemma2_decision_experimental" : "local_detector_label_only",
+    detectorMetrics:metrics.snapshot()
   },null,2);
 }
 const pipeline=createAutoRecognition({
@@ -79,23 +90,11 @@ const pipeline=createAutoRecognition({
       " / "+crop.width+"×"+crop.height+"px / "+crop.blob.size+"bytes" +
       "（端末外への画像送信なし）";
   },
-  // This is a DEMO stub, not a second AI. Real models / approved cloud APIs
-  // are supplied by the host application through the same async callback.
-  analyze:async ({crop,localLabel,signal})=>{
-    await new Promise(resolve=>{
-      const timer=setTimeout(resolve,950);
-      signal.addEventListener("abort",()=>{
-        clearTimeout(timer);resolve();
-      },{once:true});
-    });
-    if(signal.aborted)return null;
-    return {
-      label:localLabel ?? "unknown",
-      material:"unknown",
-      source:"demo_local_detector_label",
-      cropWidthPx:crop.width,
-      cropHeightPx:crop.height
-    };
+  maxConcurrent:1,
+  analyze:async (request)=>{
+    if(detailAnalyzer) return detailAnalyzer.analyze(request);
+    return {label:request.localLabel ?? "unknown", material:"unknown",
+      needsConfirmation:true, source:"local_detector_label_only"};
   },
   onError:error=>console.error("Object analysis failed:",error)
 });
@@ -107,6 +106,10 @@ function render(result) {
     : "認識中…";
   pipeline.ingest(result.detections);
   results.replaceChildren();
+  const stats=metrics.snapshot();
+  performanceNote.textContent=stats.samples
+    ? "検出推論時間: 中央値 "+stats.medianMs.toFixed(1)+" ms / p95 "+stats.p95Ms.toFixed(1)+" ms ("+stats.samples+"件)"
+    : "推論時間: —";
   const count=result.detections.length;
   const li=document.createElement("li");
   li.textContent="ローカル物体検出: "+count+"件。"+
@@ -120,6 +123,8 @@ function releaseScanner() {
   startButton.disabled=false;
   stopButton.disabled=true;
   modelMode.disabled=false;
+  decisionModel.disabled=false;
+  resetModel.disabled=false;
   // Keep registry and outstanding async results across camera restarts.
 }
 function explainError(error) {
@@ -127,20 +132,48 @@ function explainError(error) {
   if(error?.name==="NotAllowedError")return "カメラの許可が必要です。";
   return error?.message??String(error);
 }
+resetModel.addEventListener("click",()=>{decisionModel.value="";});
 startButton.addEventListener("click",async()=>{
   startButton.disabled=true;
   modelMode.disabled=true;
+  decisionModel.disabled=true;
+  resetModel.disabled=true;
+  metrics.reset();
   status.textContent="カメラの許可を確認しています…";
   try {
     const base=import.meta.env.BASE_URL;
+    const selectedModel=decisionModel.files[0] ?? null;
+    if(selectedModel!==detailModelFile) {
+      if(pipeline.pendingCount) throw new Error("解析中です。終了を待つか記録を消去してください。");
+      await detailAnalyzer?.close();
+      detailAnalyzer=null;
+      detailModelFile=null;
+      if(selectedModel) {
+        status.textContent="詳細認識モデルを読み込んでいます…";
+        detailAnalyzer=await createEmbeddingGemmaAnalyzer({
+          wasmPath:base+"decision-wasm", modelFile:selectedModel
+        });
+        detailModelFile=selectedModel;
+      }
+    }
     scanner=createWasteScanner({
       video,overlay,
-      detectorFactory:()=>createMediaPipeDetector({
-        wasmPath:base+"wasm",
-        modelUrl:base+"models/"+
-          (modelMode.value==="lite2"?"efficientdet_lite2.tflite":"efficientdet_lite0.tflite"),
-        scoreThreshold:0.35,maxResults:8
-      }),
+      detectorFactory:async()=>{
+        const detector=await createMediaPipeDetector({
+          wasmPath:base+"wasm",
+          modelUrl:base+"models/"+
+            (modelMode.value==="lite2"?"efficientdet_lite2.tflite":"efficientdet_lite0.tflite"),
+          scoreThreshold:0.35,maxResults:8
+        });
+        return {
+          async detect(video,timestamp) {
+            const start=performance.now();
+            try { return await detector.detect(video,timestamp); }
+            finally { metrics.record(performance.now()-start); }
+          },
+          close:()=>detector.close()
+        };
+      },
       fps:modelMode.value==="lite2"?4:6,
       onCameraReady:()=>{
         status.textContent="カメラ接続成功。端末内AIを初期化しています…";
@@ -154,7 +187,7 @@ startButton.addEventListener("click",async()=>{
     });
     await scanner.start();
     stopButton.disabled=false;
-    status.textContent="スキャン中。黄＝観測、青＝返信待ち、緑＝保存済み。";
+    status.textContent="スキャン中。"+(detailAnalyzer?"詳細認識あり（実験）":"物体検出のみ")+"。黄＝観測、青＝返信待ち、緑＝保存済み。";
   }catch(error) {
     console.error(error);
     status.textContent="開始できません: "+explainError(error);
@@ -183,6 +216,7 @@ copyButton.addEventListener("click",async()=>{
 });
 window.addEventListener("pagehide",()=>{
   pipeline.dispose();
+  void detailAnalyzer?.close();
   scanner?.dispose();
   if(previewUrl)URL.revokeObjectURL(previewUrl);
 });

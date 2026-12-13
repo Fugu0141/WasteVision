@@ -5,3 +5,5 @@ public/wasm/
 public/models/*.tflite
 *.log
 public/models/*.task
+public/decision-wasm/
+public/models/*.litertlm

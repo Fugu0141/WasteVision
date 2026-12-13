@@ -19,6 +19,10 @@ const models = [
 
 await mkdir(wasmDestination, { recursive: true });
 await cp(wasmSource, wasmDestination, { recursive: true, force: true });
+const decisionWasm = join(root, "public", "decision-wasm");
+await mkdir(decisionWasm, { recursive: true });
+await cp(join(root, "node_modules", "@mediapipe", "tasks-decision", "wasm"),
+  decisionWasm, { recursive: true, force: true });
 await mkdir(modelDirectory, { recursive: true });
 for (const model of models) {
   const destination = join(modelDirectory, model.filename);

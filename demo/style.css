@@ -48,3 +48,8 @@ a { color: #63e7c1; }
 .crop-preview{max-width:125px;max-height:125px;object-fit:contain;border-radius:12px;border:1px solid #34788a;}
 .crop-preview[hidden]{display:none;}
 #clearMemory{background:#284e5d;color:#d5edf3;padding:8px 12px;font-size:12px;}
+
+.decision-control{flex:1 1 100%;border:1px solid #28505e;border-radius:10px;padding:12px;min-width:0;}
+.decision-control label{display:block;font-size:13px;font-weight:700;margin-bottom:8px;}
+.decision-control input{max-width:100%;font:inherit;font-size:13px;}
+.decision-control p{margin:8px 0 0;line-height:1.6;}
