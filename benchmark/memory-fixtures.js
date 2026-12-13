@@ -7,6 +7,7 @@ const empty={truth:[],detections:[]};
 const hold=(f,n=8)=>Array.from({length:n},()=>f);
 const sequence=(name,frames)=>({version:1,name,frames});
 export const fixtures=[
+  sequence("short-gap-return",[...hold(observation("A",red)),...hold(empty,1),...hold(observation("A",red,moved))]),
   sequence("same-item-return",[...hold(observation("A",red)),...hold(empty,5),...hold(observation("A",red,moved))]),
   sequence("different-color-replacement",[...hold(observation("A",red)),...hold(empty,5),...hold(observation("B",blue,moved))]),
   sequence("identical-appearance-replacement",[...hold(observation("A",red)),...hold(empty,5),...hold(observation("B",red,moved))]),

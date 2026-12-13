@@ -13,6 +13,7 @@
 - `npm run benchmark:memory` で既存個体記憶の合成観測リプレイを実行し、復元、誤再利用、模擬AI回数を計測。
 - 実際の検出器・追跡・個体記憶の改良やスマホ評価はこれから行います。
 - [pre.3 基準評価とデータ形式](docs/PRE3-EVALUATION.md)
+- [実機報告に基づく個体記憶の監査・診断方法](docs/MEMORY-AUDIT.md)
 
 ## What's new / V2.0 Preview 2
 

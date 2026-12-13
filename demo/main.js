@@ -54,9 +54,12 @@ const labels = {
 
 function updateMemoryUi({visible,records}) {
   const known=records.filter(r=>r.status==="known").length;
+  const diagnostics=registry.diagnostics();
+  const persistence=diagnostics.storageState==="available"?"端末保存済み "+diagnostics.persistedCount+"件":
+    diagnostics.storageState==="error"?"端末保存に失敗（メモリ内のみ）":diagnostics.storageState==="unverified"?"端末保存は未確認":"メモリ内のみ";
   memoryNote.textContent = "現在の検出: " + visible.length + "件 / 記録: " +
     known + "件 / 処理待ち: " + visible.filter(r=>r.status==="pending").length +
-    "件。特徴量と結果のみ" + (storage ? "この端末に最大24時間保存" : "メモリ内に保存") + "。写真は保存しません。";
+    "件 / "+persistence+" / 期限切れ "+diagnostics.expired+"件 / 認識済み容量削除 "+diagnostics.evictedKnown+"件。写真は保存しません。";
   if (scanner?.running) drawTrackedOverlay(overlay,video,visible);
   tracked.replaceChildren();
   if(!visible.length) {
@@ -77,6 +80,7 @@ function updateMemoryUi({visible,records}) {
     tracked.append(li);
   }
   json.textContent=JSON.stringify({
+    memoryDiagnostics:diagnostics,
     activeObjects:visible,
     storedObjects:records.map(({boundingBox,...r})=>r),
     detectorModel:activeDetectorModel?.id??null,

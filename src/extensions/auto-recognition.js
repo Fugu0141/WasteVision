@@ -71,7 +71,7 @@ export function createAutoRecognition({
         try { onError(error, record.id); } catch { /* no further side effects */ }
       }
     } finally {
-      inFlight.delete(record.id);
+      if(inFlight.get(record.id)===controller)inFlight.delete(record.id);
       publish();
     }
   }
@@ -126,6 +126,7 @@ export function createAutoRecognition({
   }
   function dispose() {
     disposed=true;
+    registry.suspend();
     for(const c of inFlight.values())c.abort();
     inFlight.clear();
     visible=[];

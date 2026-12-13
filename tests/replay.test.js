@@ -33,3 +33,9 @@ test("replay rejects malformed annotations or over-budget detections",()=>{
   assert.throws(()=>validateReplay({version:1,name:"bad",frames:[{truth:[],detections:Array(6).fill({})}]}),/too many/);
   assert.throws(()=>validateReplay({version:1,name:"bad",frames:[{truth:[{itemId:"",box:[0,0,1,1]}],detections:[]}]}),/truth/);
 });
+
+test("short-gap replay restores known result without another request",async()=>{
+  const r=await run("short-gap-return");
+  assert.equal(r.memory.correctRestorations,1);
+  assert.equal(r.requests.calls,1);
+});

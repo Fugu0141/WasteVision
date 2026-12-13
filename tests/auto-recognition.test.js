@@ -64,3 +64,20 @@ test("dispose aborts pending analyze and ignores late result",async()=>{
  await tick();
  assert.equal(pipeline.registry.get(id).metadata,null);
 });
+
+test("short disappearance of a known object does not trigger another crop or analysis",async()=>{
+ let calls=0,crops=0;
+ const pipeline=createAutoRecognition({video:{},sample:()=>desc,
+   capture:async()=>{crops++;return {blob:new Blob(["jpg"])};},
+   analyze:async()=>{calls++;return {label:"known"};}});
+ for(let i=0;i<3;i++)pipeline.ingest(detect);
+ await tick();
+ const id=pipeline.visible[0].id;
+ pipeline.ingest([]);
+ const moved=[{...detect[0],boundingBox:{x:400,y:2,width:80,height:90}}];
+ for(let i=0;i<4;i++)pipeline.ingest(moved);
+ await tick();
+ assert.equal(pipeline.visible[0].id,id);
+ assert.equal(crops,1);assert.equal(calls,1);
+ pipeline.dispose();
+});

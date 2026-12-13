@@ -67,8 +67,12 @@ export function createObjectRegistry({
       !Number.isInteger(minObservations) || minObservations < 1) {
     throw new RangeError("Invalid registry limits.");
   }
-  let records = new Map();
+  const records = new Map();
   let frame = 0;
+  let storageState=storage?"unverified":"disabled",persistedCount=null,lastPersistAt=-Infinity;
+  let expired=0,evictedKnown=0,evictedOther=0;
+  const emptyCounts=()=>({tracked:0,reidentified:0,newIds:0,labelRejected:0,appearanceRejected:0,ambiguousRejected:0});
+  let lastObservation=emptyCounts(),totals=emptyCounts();
 
   const persist = () => {
     if (!storage) return;
@@ -81,7 +85,8 @@ export function createObjectRegistry({
           metadata:r.metadata, lastSeen:r.lastSeen
         }));
       storage.setItem(storageKey,JSON.stringify({version:savedVersion,records:entries}));
-    } catch { /* private mode or quota failure: memory-only */ }
+      storageState="available";persistedCount=entries.length;lastPersistAt=now();
+    } catch { storageState="error";persistedCount=null;lastPersistAt=now(); }
   };
 
   const load = () => {
@@ -93,89 +98,123 @@ export function createObjectRegistry({
         if (!item || typeof item.id!=="string" || item.id.length>120 ||
             !validDescriptor(item.descriptor) ||
             !Number.isFinite(item.lastSeen) ||
-            item.lastSeen>now()+60_000 ||
-            now()-item.lastSeen>ttlMs || !item.metadata ||
+            item.lastSeen>now()+60_000 || !item.metadata ||
             typeof item.metadata!=="object" || Array.isArray(item.metadata)) continue;
+        if(now()-item.lastSeen>ttlMs){expired++;continue;}
         records.set(item.id,{
           ...item, status:"known", boundingBox:null,
           seenCount:0,seenFrame:-1,reidentified:false
         });
       }
-      // Rewrite on load so expired or malformed fingerprints are removed from disk.
       persist();
-    } catch { /* ignore corrupt/blocked local storage */ }
+    } catch { storageState="error";persistedCount=null; }
   };
   load();
-  const prune = () => {
-    const beforeSize = records.size;
+
+  // Expire BEFORE matching, otherwise an expired object can renew itself.
+  const pruneExpired = () => {
+    const time=now();
+    let changed=false;
     for(const [id,r] of records) {
-      if(now()-r.lastSeen>ttlMs && r.seenFrame!==frame)records.delete(id);
+      if(time-r.lastSeen>ttlMs){records.delete(id);expired++;changed=true;}
     }
-    if(records.size>maxObjects) {
-      const ordered=[...records.values()].sort((a,b)=>a.lastSeen-b.lastSeen);
-      for(const r of ordered.slice(0,records.size-maxObjects))records.delete(r.id);
-    }
-    if (records.size !== beforeSize) persist();
+    if(changed)persist();
   };
-  const snapshots=()=>[...records.values()].map(publicRecord);
+  const pruneCapacity = () => {
+    if(records.size<=maxObjects)return;
+    // Keep current observations first, then recognized/pending records.
+    // Discard inactive unconfirmed tracks before established memory.
+    const rank=r=>r.seenFrame===frame?3:r.metadata||r.status==="pending"||r.status==="captured"?2:1;
+    const ordered=[...records.values()].sort((a,b)=>rank(a)-rank(b)||a.lastSeen-b.lastSeen);
+    let knownRemoved=false;
+    for(const r of ordered.slice(0,records.size-maxObjects)){
+      records.delete(r.id);
+      if(r.metadata){evictedKnown++;knownRemoved=true;}else evictedOther++;
+    }
+    if(knownRemoved)persist();
+  };
+  const snapshots=()=>{pruneExpired();return [...records.values()].map(publicRecord);};
 
   function observe(observations) {
+    pruneExpired();
     frame++;
-    const visible = [];
-    const used = new Set();
-    for(const item of observations) {
-      const box=item.boundingBox;
-      if (!box || !validDescriptor(item.descriptor)) continue;
-      let best = null, bestIoU=0.24;
-      // Continuous tracking takes priority and never swaps one track twice.
-      for(const r of records.values()) {
-        if(used.has(r.id) || r.seenFrame<frame-3 || !r.boundingBox)continue;
-        const iou=intersectionOverUnion(r.boundingBox,box);
-        if(iou>bestIoU && appearanceDistance(r.descriptor,item.descriptor)<0.28) {
-          bestIoU=iou;best=r;
-        }
+    lastObservation=emptyCounts();
+    const items=observations.filter(item=>item.boundingBox&&validDescriptor(item.descriptor));
+    const assigned=new Map(),used=new Set();
+    const edges=[];
+    // First reserve spatially continuous tracks across the whole frame.
+    // A new arrival must not steal a record from a later visible observation.
+    items.forEach((item,index)=>{
+      for(const r of records.values()){
+        if(r.seenFrame<0||r.seenFrame<frame-3||!r.boundingBox)continue;
+        const iou=intersectionOverUnion(r.boundingBox,item.boundingBox);
+        if(iou>0.24&&appearanceDistance(r.descriptor,item.descriptor)<0.28)edges.push({r,index,iou});
       }
-      let reacquired=false;
-      if(!best) {
-        // Conservative appearance-only matching when the item leaves & returns.
-        const ranked=[...records.values()]
-          .filter(r=>(r.metadata || r.status==="pending" || r.status==="captured") && !used.has(r.id) &&
-            (r.seenFrame<0 || r.seenFrame<frame-3) &&
-            (!r.localLabel || !item.object || r.localLabel===item.object))
-          .map(r=>({r,d:appearanceDistance(r.descriptor,item.descriptor)}))
-          .sort((a,b)=>a.d-b.d);
-        const first=ranked[0];
-        // Ambiguity margin blocks two near-identical candidates from exchanging IDs.
-        if(first && first.d<=reidentifyThreshold &&
-           (!ranked[1] || ranked[1].d-first.d>=minMargin)) {
-          best=first.r;reacquired=true;
-        }
+    });
+    edges.sort((a,b)=>b.iou-a.iou);
+    for(const {r,index} of edges){
+      if(assigned.has(index)||used.has(r.id))continue;
+      assigned.set(index,{r,reacquired:false});used.add(r.id);lastObservation.tracked++;
+    }
+    items.forEach((item,index)=>{
+      if(assigned.has(index))return;
+      // A single missed observation is enough to be out of sight. The old
+      // three-frame exclusion prevented short-gap returns at a new location.
+      const candidates=[...records.values()]
+        .filter(r=>(r.metadata||r.status==="pending"||r.status==="captured")&&!used.has(r.id)&&
+          (r.seenFrame<0||r.seenFrame<frame-1))
+        .map(r=>({r,d:appearanceDistance(r.descriptor,item.descriptor)}));
+      const sameLabel=c=>!c.r.localLabel||!item.object||c.r.localLabel===item.object;
+      const ranked=candidates.filter(sameLabel).sort((a,b)=>a.d-b.d);
+      const first=ranked[0];
+      if(first&&first.d<=reidentifyThreshold&&(!ranked[1]||ranked[1].d-first.d>=minMargin)){
+        assigned.set(index,{r:first.r,reacquired:true});used.add(first.r.id);lastObservation.reidentified++;
+      }else{
+        if(first&&first.d<=reidentifyThreshold)lastObservation.ambiguousRejected++;
+        else if(candidates.some(c=>!sameLabel(c)&&c.d<=reidentifyThreshold))lastObservation.labelRejected++;
+        else if(candidates.length)lastObservation.appearanceRejected++;
       }
-      if(!best) {
+    });
+    let knownSeen=false;
+    const visible=[];
+    items.forEach((item,index)=>{
+      const match=assigned.get(index);
+      let best=match?.r;
+      if(!best){
         best={
           id:idFactory(),localLabel:item.object??null,metadata:null,
-          descriptor:item.descriptor, status:"observing",
-          seenCount:0,seenFrame:-1, lastSeen:now(),
+          descriptor:item.descriptor,status:"observing",
+          seenCount:0,seenFrame:-1,lastSeen:now(),
           reidentified:false,boundingBox:null
         };
         records.set(best.id,best);
+        lastObservation.newIds++;
       }
-      best.reidentified=reacquired;
+      best.reidentified=match?.reacquired===true;
       best.seenCount=(best.seenFrame===frame-1)?best.seenCount+1:1;
       best.seenFrame=frame;
       best.lastSeen=now();
-      best.boundingBox={...box};
-      if(!best.localLabel && item.object)best.localLabel=item.object;
-      if(!best.metadata && best.status!=="pending" && best.status!=="captured") {
+      best.boundingBox={...item.boundingBox};
+      if(!best.localLabel&&item.object)best.localLabel=item.object;
+      if(!best.metadata&&best.status!=="pending"&&best.status!=="captured"){
         best.status="observing";
+        // Remember the stable capture observation rather than freezing the
+        // often partial first crop forever. Once pending/known, do not drift.
+        if(best.seenCount===minObservations)best.descriptor=item.descriptor;
       }
-      used.add(best.id);
-      visible.push(publicRecord(best));
-    }
-    prune();
-    return visible;
+      if(best.metadata)knownSeen=true;
+      visible.push(best);
+    });
+    pruneCapacity();
+    // Refresh persistent lastSeen on actual re-observation, rate-limited to
+    // avoid a synchronous localStorage write on every detector frame.
+    if(knownSeen&&now()-lastPersistAt>=30_000)persist();
+    for(const key of Object.keys(totals))totals[key]+=lastObservation[key];
+    return visible.filter(r=>records.has(r.id)).map(publicRecord);
   }
+
   function setStatus(id,status) {
+    pruneExpired();
     const r=records.get(id);
     if(!r)return null;
     r.status=status;
@@ -183,6 +222,7 @@ export function createObjectRegistry({
     return publicRecord(r);
   }
   function attach(id,metadata) {
+    pruneExpired();
     const r=records.get(id);
     if(!r)return null;
     if(!metadata || typeof metadata!=="object" || Array.isArray(metadata)) {
@@ -191,23 +231,26 @@ export function createObjectRegistry({
     // Keep metadata separate from a model's uncalibrated score.
     r.metadata=safeMetadata(metadata);
     r.status="known";
-    r.lastSeen=now();
     persist();
     return publicRecord(r);
   }
   function suspend() {
     // Camera stop must not retain screen positions as identity anchors.
     // Keep the appearance descriptors and already attached metadata.
+    pruneExpired();
     for(const r of records.values()) {
       r.boundingBox=null;
       r.seenCount=0;
       r.seenFrame=-1;
       r.reidentified=false;
     }
+    persist();
   }
   function clear() {
     records.clear();frame=0;
-    if(storage)try{storage.removeItem(storageKey)}catch{}
+    expired=0;evictedKnown=0;evictedOther=0;
+    lastObservation=emptyCounts();totals=emptyCounts();
+    if(storage)try{storage.removeItem(storageKey);storageState="available";persistedCount=0;}catch{storageState="error";persistedCount=null;}
   }
   function forget(id) {
     const deleted=records.delete(id);
@@ -216,7 +259,12 @@ export function createObjectRegistry({
   }
   return {
     observe,attach,setStatus,suspend,clear,forget,
-    get(id){const r=records.get(id);return r?publicRecord(r):null;},
+    get(id){pruneExpired();const r=records.get(id);return r?publicRecord(r):null;},
+    diagnostics(){
+      pruneExpired();
+      return {total:records.size,known:[...records.values()].filter(r=>r.metadata).length,
+        maxObjects,ttlMs,storageState,persistedCount,expired,evictedKnown,evictedOther,lastObservation:{...lastObservation},totals:{...totals}};
+    },
     list:snapshots,
     get minObservations(){return minObservations;}
   };
