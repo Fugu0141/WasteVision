@@ -75,7 +75,7 @@ export function createDecisionAnalyzer(instance, thresholds = {}) {
 }
 
 /** Lazy loading keeps the decision runtime out of the basic scanner path.
- * Only a caller-provided trusted local model URL is used; no default remote model.
+ * Only a caller-provided trusted model URL or file is used; no default remote model.
  */
 export async function createEmbeddingGemmaAnalyzer({
   wasmPath = "./decision-wasm", modelUrl, modelFile, minScore, minMargin

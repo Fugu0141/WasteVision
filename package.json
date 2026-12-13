@@ -16,6 +16,7 @@
     "./metrics": "./src/metrics.js"
   },
   "scripts": {
+    "predev": "npm run prepare:assets",
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",

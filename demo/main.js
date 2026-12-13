@@ -6,6 +6,8 @@ import { createInferenceMetrics } from "../src/metrics.js";
 import { drawTrackedOverlay } from "../src/overlay.js";
 import { createObjectRegistry } from "../src/identity.js";
 import { createAutoRecognition } from "../src/extensions/auto-recognition.js";
+import { getDetector,resolveDetailSelection } from "../src/model-catalog.js";
+import { populateDetectorSelect,setupDetailSelection } from "./model-controls.js";
 
 const $ = id => document.getElementById(id);
 const video = $("camera");
@@ -15,11 +17,14 @@ const stopButton = $("stop");
 const modelMode = $("modelMode");
 const status = $("status");
 const decisionModel = $("decisionModel");
-const resetModel = $("resetModel");
+const detailMode = $("detailMode");
+populateDetectorSelect(modelMode);
+const updateDetailUi=setupDetailSelection(detailMode,decisionModel,$("detailNotice"));
+let activeDetectorModel=null;
 const metrics = createInferenceMetrics();
 const performanceNote = $("performance");
 let detailAnalyzer = null;
-let detailModelFile = null;
+let detailModelSource = null;
 const primary = $("primary");
 const results = $("results");
 const json = $("json");
@@ -74,6 +79,9 @@ function updateMemoryUi({visible,records}) {
   json.textContent=JSON.stringify({
     activeObjects:visible,
     storedObjects:records.map(({boundingBox,...r})=>r),
+    detectorModel:activeDetectorModel?.id??null,
+    detectorProfile:{fps:5,maxResults:5,scoreThreshold:0.4,maxConcurrent:2},
+    detailModelSource:typeof detailModelSource==="string"?detailModelSource:detailModelSource?"user-selected-file":null,
     activeProvider:detailAnalyzer ? "embeddinggemma2_decision_experimental" : "local_detector_label_only",
     detectorMetrics:metrics.snapshot()
   },null,2);
@@ -90,7 +98,7 @@ const pipeline=createAutoRecognition({
       " / "+crop.width+"×"+crop.height+"px / "+crop.blob.size+"bytes" +
       "（端末外への画像送信なし）";
   },
-  maxConcurrent:1,
+  maxConcurrent:2,
   analyze:async (request)=>{
     if(detailAnalyzer) return detailAnalyzer.analyze(request);
     return {label:request.localLabel ?? "unknown", material:"unknown",
@@ -123,8 +131,8 @@ function releaseScanner() {
   startButton.disabled=false;
   stopButton.disabled=true;
   modelMode.disabled=false;
-  decisionModel.disabled=false;
-  resetModel.disabled=false;
+  detailMode.disabled=false;
+  updateDetailUi();
   // Keep registry and outstanding async results across camera restarts.
 }
 function explainError(error) {
@@ -132,38 +140,37 @@ function explainError(error) {
   if(error?.name==="NotAllowedError")return "カメラの許可が必要です。";
   return error?.message??String(error);
 }
-resetModel.addEventListener("click",()=>{decisionModel.value="";});
 startButton.addEventListener("click",async()=>{
   startButton.disabled=true;
   modelMode.disabled=true;
+  detailMode.disabled=true;
   decisionModel.disabled=true;
-  resetModel.disabled=true;
   metrics.reset();
   status.textContent="カメラの許可を確認しています…";
   try {
     const base=import.meta.env.BASE_URL;
-    const selectedModel=decisionModel.files[0] ?? null;
-    if(selectedModel!==detailModelFile) {
+    const detectorModel=getDetector(modelMode.value);
+    const options=resolveDetailSelection(detailMode.value,decisionModel.files[0]);
+    const source=options?.modelFile??options?.modelUrl??null;
+    if(source!==detailModelSource) {
       if(pipeline.pendingCount) throw new Error("解析中です。終了を待つか記録を消去してください。");
       await detailAnalyzer?.close();
       detailAnalyzer=null;
-      detailModelFile=null;
-      if(selectedModel) {
-        status.textContent="詳細認識モデルを読み込んでいます…";
-        detailAnalyzer=await createEmbeddingGemmaAnalyzer({
-          wasmPath:base+"decision-wasm", modelFile:selectedModel
-        });
-        detailModelFile=selectedModel;
+      detailModelSource=null;
+      if(options) {
+        status.textContent=options.modelUrl?"詳細認識モデルを取得・初期化しています（約388MB）…":"詳細認識モデルを読み込んでいます…";
+        detailAnalyzer=await createEmbeddingGemmaAnalyzer({wasmPath:base+"decision-wasm",...options});
+        detailModelSource=source;
       }
     }
+    activeDetectorModel=detectorModel;
     scanner=createWasteScanner({
       video,overlay,
       detectorFactory:async()=>{
         const detector=await createMediaPipeDetector({
           wasmPath:base+"wasm",
-          modelUrl:base+"models/"+
-            (modelMode.value==="lite2"?"efficientdet_lite2.tflite":"efficientdet_lite0.tflite"),
-          scoreThreshold:0.35,maxResults:8
+          modelUrl:base+"models/"+detectorModel.file,
+          scoreThreshold:0.4,maxResults:5
         });
         return {
           async detect(video,timestamp) {
@@ -174,7 +181,7 @@ startButton.addEventListener("click",async()=>{
           close:()=>detector.close()
         };
       },
-      fps:modelMode.value==="lite2"?4:6,
+      fps:5,
       onCameraReady:()=>{
         status.textContent="カメラ接続成功。端末内AIを初期化しています…";
       },
@@ -187,7 +194,7 @@ startButton.addEventListener("click",async()=>{
     });
     await scanner.start();
     stopButton.disabled=false;
-    status.textContent="スキャン中。"+(detailAnalyzer?"詳細認識あり（実験）":"物体検出のみ")+"。黄＝観測、青＝返信待ち、緑＝保存済み。";
+    status.textContent="スキャン中（"+detectorModel.name+"）。"+(detailAnalyzer?"詳細認識あり（実験）":"物体検出のみ")+"。黄＝観測、青＝返信待ち、緑＝保存済み。";
   }catch(error) {
     console.error(error);
     status.textContent="開始できません: "+explainError(error);

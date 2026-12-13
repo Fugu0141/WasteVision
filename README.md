@@ -26,7 +26,7 @@
 
 - 既存の検出・ID追跡を残し、切り出し画像を別のAIで分類する二段階構成。
 - Google MediaPipe Decision Maker 1.4.0 + EmbeddingGemma 2 Text Vision 440M をオプションで利用（WebGPU必須、モデルは約388MB）。
-- モデルファイルを選択しない場合は従来の検出ラベルのみ。モデルは自動ダウンロードしません。
+- pre.1ではモデルファイルを選択しない場合は従来の検出ラベルのみ。pre.3では明示選択した場合のみオンライン取得も可能。
 - 不確実な分類は unknown とし、材質は常に未確定。実機のモデル推論と精度は未検証。
 - 検出推論時間の中央値・p95を表示。性能改善の証明には実機比較が必要です。
 
@@ -67,9 +67,19 @@ Node.js 20.19+ or 22.12+.
 git clone https://github.com/Fugu0141/WasteVision.git
 cd WasteVision
 npm install
-npm run prepare:assets
 npm run dev
 ~~~
+
+`npm run dev` automatically executes `prepare:assets` before starting Vite, downloads the three allowlisted detector weights from Google, and verifies their SHA-256 checksums. Cached matching files are reused.
+
+### モデル選択
+
+- ライブ画面から EfficientDet Lite0（初期値）、Lite2、SSD MobileNet V2 を選ぶ。比較用に検出約5回/秒、最大5枠、しきい値0.4、同時解析最大2件へ統一した（実際のTrash Samurai側のしきい値は未確認）。
+- 詳細認識は初期値「使用しない」。位置検出・追跡・個体記憶の評価には不要。
+- 詳細認識の「EmbeddingGemma 2 Text Vision 440M — オンライン取得」を選択して実行すると、公式Hugging Face配布元のモデル（約388MB）を読み込みます。WebGPU必須。選択しただけでは取得せず、画像をモデル配布元へ送信する処理もない。ブラウザの通信環境に依存し、キャッシュ永続性は保証しない。上流のmain URLを使う試験経路であり、ライブではハッシュ検証済みの配布とは異なる。
+- オンライン取得が失敗する場合は、[公式配布元](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm) の .litertlm ファイルを入手し「手元のファイル」を選択する。実機のWebGPU推論は未検証。
+- 静止画 / 画像列の評価ページでも一つの検出モデルまたは全モデル比較を選択可能。静止画の詳細分類をオンライン取得で試す場合は端末メモリに余裕を持たせる（ダウンロードとSHA-256計算で一時メモリを使用する）。
+- モデルを変えて独立した比較を行う際は停止後「記録を消去」で過去結果を消去する。自動消去はしない。
 
 Open http://localhost:5173 in a browser. A phone needs HTTPS for camera permission; GitHub Pages is an example.
 

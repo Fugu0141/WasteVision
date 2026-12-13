@@ -23,18 +23,15 @@
         </div>
         <div class="controls">
           <label class="mode-control" for="modelMode">
-            認識モード
-            <select id="modelMode">
-              <option value="lite2">高精度（Lite2）</option>
-              <option value="lite0" selected>軽量・高速（Lite0）</option>
-            </select>
+            物体検出モデル
+            <select id="modelMode" aria-label="物体検出モデル"></select>
           </label>
           <div class="decision-control">
-            <label for="decisionModel">詳細認識（任意 · WebGPU）</label>
-            <input id="decisionModel" type="file" accept=".litertlm" />
-            <button id="resetModel" type="button">選択解除</button>
-            <p class="note">EmbeddingGemma 2 Text Vision 440M（約388MB）のローカルファイルを選択。
-            <a href="https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm" target="_blank" rel="noopener noreferrer">モデルの入手先</a></p>
+            <label for="detailMode">詳細認識（任意 · WebGPU）</label>
+            <select id="detailMode"></select>
+            <input id="decisionModel" type="file" accept=".litertlm" aria-label="手元の詳細認識モデル" hidden />
+            <p class="note" id="detailNotice"></p>
+            <p class="note"><a href="https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm" target="_blank" rel="noopener noreferrer">公式モデル配布元</a></p>
           </div>
           <button id="start" type="button">カメラを開始</button>
           <button id="stop" type="button" disabled>停止</button>
@@ -69,13 +66,14 @@
         </div>
         <p class="note">
           詳細モデル未選択時は物体検出のラベルのみ記録します。モデル選択時は切り出し画像を端末内で分類します。判定は候補であり、材質・分別区分は確定しません。
-          過去の記録は再利用されるため、別モデルで再解析する場合は記録を消去してください。画像は自動アップロードしません。
+          過去の記録は再利用されるため、モデルを変更して比較する場合は「記録を消去」を押してください。画像は自動アップロードしません。
         </p>
         <p class="note">同じ見た目の別の物体は取り違える可能性があります。大きさは画像内の画素値で、材質は未確定です。</p>
       </section>
       <footer>
         <p>AR風ID追跡 / 自動切り出し / ローカル記憶 / 材質判定は未実装。</p>
         <a href="./benchmark.html">モデル性能比較</a>
+        <a href="./sequence.html">画像列・再認識評価</a>
         <a href="./camera-test.html">カメラだけを診断する</a>
         <a href="https://github.com/Fugu0141/WasteVision">GitHub Repository</a>
       </footer>

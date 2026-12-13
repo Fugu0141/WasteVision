@@ -3,6 +3,7 @@
 <section class="info-card">
 <p><label for="manifest">画像列の注釈 JSON</label> <input id="manifest" type="file" accept=".json,application/json"></p>
 <p><label for="images">フレーム画像（複数選択）</label> <input id="images" type="file" accept="image/*" multiple></p>
+<p><label for="detectorSelect">物体検出モデル</label> <select id="detectorSelect"></select></p>
 <p><label for="threshold">検出しきい値（最大5枠）</label> <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.4"></p>
 <p class="note">MediaPipe VIDEO モード・CPU。生の検出結果と scanner の時間安定化を経た結果を別々に評価します。AI応答は模擬で、実機カメラ速度を測るものではありません。</p>
 <button id="run">比較を実行</button> <button id="save" disabled>集計JSONを保存</button> <button id="observations" disabled>特徴量リプレイを保存（ローカル研究用）</button>

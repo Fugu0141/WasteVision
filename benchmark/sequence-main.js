@@ -1,18 +1,20 @@
 import { FilesetResolver,ObjectDetector } from "@mediapipe/tasks-vision";
 import { validateSequenceManifest,extractSequence,scoreExtractedSequence } from "../src/sequence.js";
 import { REPLAY_PROFILE } from "../src/replay.js";
-const MODELS=[["efficientdet-lite0","efficientdet_lite0.tflite"],["efficientdet-lite2","efficientdet_lite2.tflite"],["ssd-mobilenet-v2","ssd_mobilenet_v2_float16.tflite"]];
+import { selectDetectors } from "../src/model-catalog.js";
+import { populateDetectorSelect } from "../demo/model-controls.js";
 const $=x=>document.getElementById(x),base=import.meta.env.BASE_URL;
 const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
 const pause=()=>new Promise(r=>setTimeout(r,0));
 let latest=null,observations=null;
+populateDetectorSelect($("detectorSelect"),{all:true});
 const compact=r=>{
   const {episodes,requests,...rest}=r;
   const {byItem,...counts}=requests;
   return {...rest,requests:counts};
 };
 $("run").addEventListener("click",async()=>{
-  $("run").disabled=true;$("save").disabled=true;$("observations").disabled=true;latest=null;observations=null;$("output").textContent="—";
+  $("run").disabled=true;$("detectorSelect").disabled=true;$("save").disabled=true;$("observations").disabled=true;latest=null;observations=null;$("output").textContent="—";
   try{
     const mf=$("manifest").files[0],selected=[...$("images").files];
     if(!mf||!selected.length)throw new Error("注釈と画像を選択してください");
@@ -28,7 +30,7 @@ $("run").addEventListener("click",async()=>{
     report.inputHashes.sort();
     const replayExports=[];
     const wasm=await FilesetResolver.forVisionTasks(base+"wasm");
-    for(const [id,file] of MODELS){
+    for(const {id,file} of selectDetectors($("detectorSelect").value)){
       const model={id,sequences:[]};report.models.push(model);
       try{
         const response=await fetch(base+"models/"+file);
@@ -57,7 +59,7 @@ $("run").addEventListener("click",async()=>{
     $("output").textContent=JSON.stringify(report,null,2);$("status").textContent=report.models.some(m=>m.error)?"完了（一部モデルでエラー）":"評価完了";
     $("save").disabled=false;$("observations").disabled=!replayExports.length;
   }catch(e){$("status").textContent="評価失敗: "+e.message;}
-  finally{$("run").disabled=false;}
+  finally{$("run").disabled=false;$("detectorSelect").disabled=false;}
 });
 function download(data,name){
   if(!data)return;const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));

@@ -3,7 +3,8 @@
 <section class="info-card">
 <p><label for="manifest">評価用JSONマニフェスト</label> <input id="manifest" type="file" accept=".json,application/json"></p>
 <p><label for="images">画像（複数選択）</label> <input id="images" type="file" accept="image/*" multiple></p>
-<p><label for="detail">詳細認識モデル（任意・WebGPU）</label> <input id="detail" type="file" accept=".litertlm"></p>
+<p><label for="detectorSelect">物体検出モデル</label> <select id="detectorSelect"></select></p>
+<div class="decision-control"><label for="detailMode">詳細認識モデル（任意・WebGPU）</label><select id="detailMode"></select><input id="detail" type="file" accept=".litertlm" hidden aria-label="手元の詳細認識モデル"><p class="note" id="detailNotice"></p></div>
 <p><label for="split">Trash Samurai 評価分割</label> <select id="split"><option value="validation">validation（調整用）</option><option value="test">test（最終評価用）</option><option value="train">train</option></select></p>
 <p><label for="threshold">Trash Samurai 検出しきい値（最大5枠）</label> <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.4"></p>
 <p><label for="proposalBudget">TACO 候補上限</label> <select id="proposalBudget"><option value="8">8（従来比較）</option><option value="5">5（アプリ相当の上限）</option></select></p>

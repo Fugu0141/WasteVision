@@ -35,6 +35,8 @@ jobs:
         run: TRASH_SMOKE=1 npm run test:browser
       - name: Smoke test ordered frame evaluation
         run: npm run test:sequence
+      - name: Smoke test model selection and opt-in detail
+        run: SINGLE_MODEL_SMOKE=1 npm run test:browser
       - name: Upload smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -44,6 +46,7 @@ jobs:
             benchmark-smoke.json
             trash-detection-smoke.json
             sequence-smoke.json
+            model-selection-smoke.json
           if-no-files-found: ignore
       - name: Install Pillow for TACO pilot
         if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
