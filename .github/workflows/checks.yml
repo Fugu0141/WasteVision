@@ -33,6 +33,8 @@ jobs:
         run: npm run test:browser
       - name: Smoke test Trash Samurai evaluation task
         run: TRASH_SMOKE=1 npm run test:browser
+      - name: Smoke test ordered frame evaluation
+        run: npm run test:sequence
       - name: Upload smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -41,6 +43,7 @@ jobs:
           path: |
             benchmark-smoke.json
             trash-detection-smoke.json
+            sequence-smoke.json
           if-no-files-found: ignore
       - name: Install Pillow for TACO pilot
         if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
@@ -54,6 +57,9 @@ jobs:
       - name: Evaluate waste proposal recall with five-box budget
         if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
         run: PROPOSAL_BUDGET=5 node scripts/smoke-benchmark.mjs evaluation-data/taco-pilot/manifest.json
+      - name: Evaluate repeat-photo sequences from TACO
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
+        run: npm run test:sequence -- evaluation-data/taco-pilot/manifest.json
       - name: Upload aggregate TACO evaluation
         if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview' && always()
         uses: actions/upload-artifact@v4
@@ -62,4 +68,5 @@ jobs:
           path: |
             taco-pilot-report.json
             taco-pilot-report-max5.json
+            taco-sequence-report.json
           if-no-files-found: ignore

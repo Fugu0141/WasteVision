@@ -10,7 +10,7 @@ export const REPLAY_PROFILE = Object.freeze({
 });
 const boxArray = b=>[b.x,b.y,b.width,b.height];
 const asBox = b=>({x:b[0],y:b[1],width:b[2],height:b[3]});
-const validBox=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&
+export const validReplayBox=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&
   b[0]>=0&&b[1]>=0&&b[2]>0&&b[3]>0&&b[0]+b[2]<=1.000001&&b[1]+b[3]<=1.000001;
 const ratio=(n,d)=>d?n/d:null;
 
@@ -39,12 +39,12 @@ export function validateReplay(sequence) {
       throw new Error("Invalid frame or too many detections");
     const ids=new Set(),boxes=new Set();
     for(const t of frame.truth){
-      if(typeof t.itemId!=="string"||!t.itemId||ids.has(t.itemId)||!validBox(t.box))throw new Error("Invalid truth");
+      if(typeof t.itemId!=="string"||!t.itemId||ids.has(t.itemId)||!validReplayBox(t.box))throw new Error("Invalid truth");
       ids.add(t.itemId);
     }
     for(const d of frame.detections){
       const s=d.descriptor;
-      if(!validBox(d.box)||boxes.has(JSON.stringify(d.box))||typeof d.object!=="string"||
+      if(!validReplayBox(d.box)||boxes.has(JSON.stringify(d.box))||typeof d.object!=="string"||
         s?.version!==1||!Array.isArray(s.histogram)||s.histogram.length!==12||
         s.histogram.some(v=>!Number.isFinite(v)||v<0||v>1)||
         !/^[01]{64}$/.test(s.hash)||!Number.isFinite(s.aspect)||s.aspect<=0)
@@ -58,7 +58,7 @@ export async function replayMemory(sequence) {
   validateReplay(sequence);
   const profile=REPLAY_PROFILE, stepMs=1000/profile.fps;
   let frameIndex=0, idCounter=0, tokenCounter=0, activeTruth=[], samples=new Map(), inFlight=[];
-  const origins=new Map(), cropOrigins=new WeakMap(), requestsByItem=new Map(), episodes=[], active=new Map();
+  const origins=new Map(), cropOrigins=new WeakMap(), requestsByItem=new Map(), episodes=[], active=new Map(), seenItems=new Set();
   const timings=createInferenceMetrics({capacity:sequence.frames.length});
   let captures=0, calls=0, unmatchedCalls=0, maxPending=0, idSwitches=0, matches=0, truthFrames=0, proposals=0;
   let previousMatches=new Map();
@@ -96,10 +96,10 @@ export async function replayMemory(sequence) {
       const ids=new Set(frame.truth.map(t=>t.itemId));
       for(const id of active.keys())if(!ids.has(id))active.delete(id);
       for(const id of ids)if(!active.has(id)){
-        const episode={itemId:id,startFrame:frameIndex,revisit:knownItems.has(id),
+        const episode={itemId:id,startFrame:frameIndex,returning:seenItems.has(id),revisit:knownItems.has(id),
           negative:!knownItems.has(id)&&[...knownItems].some(k=>k!==id),
           correctReuseMs:null,wrongReuse:false,priorTokens:new Set(priorTokens)};
-        active.set(id,episode);episodes.push(episode);
+        active.set(id,episode);episodes.push(episode);seenItems.add(id);
       }
       samples=new Map();
       const detections=frame.detections.map(d=>{
@@ -135,7 +135,7 @@ export async function replayMemory(sequence) {
     return {name:sequence.name,frames:sequence.frames.length,profile,
       localization:{truthFrames,matches,proposals,recall:ratio(matches,truthFrames),precision:ratio(matches,proposals)},
       tracking:{consecutiveMatchedIdSwitches:idSwitches},
-      memory:{revisits:revisits.length,correctRestorations:restored.length,restorationRate:ratio(restored.length,revisits.length),
+      memory:{allReturnEpisodes:episodes.filter(e=>e.returning).length,revisits:revisits.length,correctRestorations:restored.length,restorationRate:ratio(restored.length,revisits.length),
         negativeEpisodes:negatives.length,falseReuseEpisodes:negatives.filter(e=>e.wrongReuse).length,
         falseReuseRate:ratio(negatives.filter(e=>e.wrongReuse).length,negatives.length),
         allWrongReuseEpisodes:episodes.filter(e=>e.wrongReuse).length,simulatedRestoreDelay:delays.snapshot()},

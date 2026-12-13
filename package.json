@@ -23,6 +23,7 @@
     "prepare:assets": "node scripts/prepare-assets.mjs",
     "prepare:segmentation": "node scripts/prepare-segmentation.mjs",
     "benchmark:memory": "node scripts/replay-memory.mjs",
+    "test:sequence": "node scripts/smoke-sequence.mjs",
     "test:browser": "node scripts/smoke-benchmark.mjs"
   },
   "dependencies": {

@@ -51,7 +51,7 @@ npm run benchmark:memory -- path/to/local-observations.json
 
 実際の `createObjectRegistry` と `createAutoRecognition` を使用し、同一の合成特徴量・観測順で繰り返し比較する。既定設定は毎秒5回相当の仮想時刻・安定観測3回・最大5枠・同時解析2件。模擬解析の応答は2フレーム後（仮想400ms）。実際の写真や外部AIは使わない。捕捉・解析を模擬しているためJPEG生成時間、画質、検出器、scannerのtemporal stabilizer、実機性能は測っていない。
 
-任意の前処理済み観測列は `{ "version":1,"name":"sequence","frames":[...] }` 形式で入力できる。各フレームは `truth:[{itemId,box}]` と `detections:[{object,box,descriptor}]` を持つ。box は正規化 [x,y,w,h]。descriptor は SDK の describePixels 形式（version:1、histogram 12個、hash 64bit文字列、aspect、texture）。欠落時も空配列のフレームを入れ、物理個体の空白時刻を保持する。実際の画像列からこの形式を作成する収集ツールは今後の作業。
+任意の前処理済み観測列は `{ "version":1,"name":"sequence","frames":[...] }` 形式で入力できる。各フレームは `truth:[{itemId,box}]` と `detections:[{object,box,descriptor}]` を持つ。box は正規化 [x,y,w,h]。descriptor は SDK の describePixels 形式（version:1、histogram 12個、hash 64bit文字列、aspect、texture）。欠落時も空配列のフレームを入れ、物理個体の空白時刻を保持する。実際の画像列からこの形式を作成するツールは第5節を参照。
 
 正解物理個体情報は評価器だけが用いる。模擬解析結果は意味のないトークンで、どの物理個体の切り出しに由来するかを評価器の別マップで記録する。記憶の内容・ID割当には正解を与えない。
 
@@ -75,5 +75,60 @@ npm run benchmark:memory -- path/to/local-observations.json
 ## 3. 次に必要な入力と作業
 
 - Trash Samurai の実コード（Item一覧、useWasteVision.ts、identity.js の方角アンカー差分）は今回取得できていない。ユーザー提供の仕組みガイドを契約の暫定基準とし、種類の一覧・アプリ設定を確定後に検証する。
-- 正例・負例・再出現・入れ替えを含む権利確認済みの家庭ごみ画像/動画の収集、物理個体ID注釈、画像列から観測列を生成する実フレーム評価。Pixel 7 Pro 等での測定。
+- 正例・負例・再出現・入れ替えを含む権利確認済みの家庭ごみ画像/動画の収集、物理個体ID注釈、画像列から観測列を生成する実フレーム評価ツールへの入力。Pixel 7 Pro 等での測定。
 - モデルの比較評価、追跡IDF1、画質、実際のAI応答遅延、消費電力、安全な再利用率の正式評価は未完了。合格基準やエンジン採用はその後のレビューで決定する。
+
+## 4. CIでの実モデル比較（8枠と5枠）
+
+[pre.3 第一段階の push CI](https://github.com/Fugu0141/WasteVision/actions/runs/49053985274) は成功した。従来と同じTACO/OpenLitterMapの25画像・145件に対し、CPU Chromium の IMAGE モード、しきい値0.35、IoU 0.5 で測定した。
+
+| モデル | 最大8枠の一致数 | 最大5枠の一致数 | 5枠での p50 / p95 |
+| --- | ---: | ---: | ---: |
+| EfficientDet Lite0 | 5/145 | 5/145 | 60.5 / 68.0 ms |
+| EfficientDet Lite2 | 8/145 | 8/145 | 177.7 / 184.1 ms |
+| SSD MobileNet V2 | 6/145 | 6/145 | 65.8 / 70.9 ms |
+
+今回の探索セットでは5枠に減らしても一致数は変わらなかった。これは5枠で全場面に対応できるという意味ではない。Lite2は最多の一致を得たが、他の候補に比べ推論時間が長い。屋外の小さいごみが中心で、アプリの家庭ごみの認識精度やスマホ性能は未測定である。
+
+## 5. 実フレーム入力の基準評価（第二段階）
+
+`/sequence.html` にて、注釈された画像列を MediaPipe VIDEO モードで順番に処理し、SDKの実際の見た目特徴量を抽出する。3候補を同じ入力・5枠・初期しきい値0.4で比較できる。1枚ごとに200msずつ仮想タイムスタンプを進める。各シーケンスで検出器・時間安定化・記憶を初期化し、別シーケンスから情報を持ち越さない。
+
+- raw: 正規化された検出結果をそのまま認識へ渡す。
+- stable: scanner の `createTemporalStabilizer({minObservations:3,windowSize:5})` を通してから認識に渡す。
+- どちらも実画像の9×8px特徴抽出と同じSDKの個体記憶を使う。解析応答とJPEG切り出しは模擬のまま。
+- 全再出現区間数（過去の識別結果がない場合も含む）と、既存結果のある再出現区間数を分けて集計する。前者の中に後者が少ない場合、検出・初回解析の問題も調べる必要がある。
+- 推論時間、特徴量・安定化の処理時間、位置一致、連続フレームID切り替え、再認識率、誤再利用、模擬AI呼び出しを記録する。抽出処理時間は raw と stable 双方を含む。最初の推論も計測に含む。
+- 非網羅注釈では位置適合率を出さない。個体記憶の指標も注釈対象に限られ、未注釈物への問い合わせは別に記録する。完全なIDF1、カメラFPS、実際の通信・JPEG生成時間ではない。
+
+### 画像列マニフェストの例
+
+```json
+{
+  "version": 1,
+  "name": "local-return-test",
+  "fps": 5,
+  "exhaustiveTargets": true,
+  "sequences": [{
+    "name": "bottle-return",
+    "frames": [
+      {"file": "frame-0001.jpg", "truth": [{"itemId": "bottle-1", "box": [0.3, 0.2, 0.2, 0.5]}]},
+      {"file": "frame-0002.jpg", "truth": []},
+      {"file": "frame-0003.jpg", "truth": [{"itemId": "bottle-1", "box": [0.4, 0.2, 0.2, 0.5]}]}
+    ]
+  }]
+}
+```
+
+これは形式だけを示す3フレームの例で、初回識別・再出現の評価には十分なフレーム数が必要。映像からローカルで5fpsの画像列を生成する例: `ffmpeg -i local-video.mp4 -vf fps=5 frame-%05d.jpg`。注釈は物理個体ごとに一貫したIDを付け、対象無しのフレームもtruth空配列で含める。1シーケンス内の画像寸法は一致させる。すべての画像とJSONを同時に選択して比較し、PNG/JPEG等の通常の画像形式を使う。
+
+集計JSONと特徴量リプレイJSONは別にダウンロードできる。後者はローカル研究用で、個体IDや見た目特徴量を含む。個別の `replays[i].raw` / `replays[i].stable` を取り出すと既存の `npm run benchmark:memory -- file.json` で再評価できる。画像そのものは保存・送信しない。集計JSONは写真のハッシュを含むため公開範囲はデータ権利を確認する。
+
+### CIの追加評価
+
+```sh
+npm run test:sequence
+npm run test:sequence -- evaluation-data/taco-pilot/manifest.json
+```
+
+後者は既存の権利管理済みパイロットからファイル名順の先頭3画像を検出結果と無関係に選び、各画像について元画像8フレーム、無地画像5フレーム、元画像8フレームを順番に評価する。一つの写真の反復なので個体は同じと扱えるが、実際の動画・視点変化・別個体識別の代替ではない。CI成果物は集計のみ（元写真・個体ID・特徴量列なし）。真の動画と家庭ごみ画像、Trash Samuraiの実コードは依然として必要である。
