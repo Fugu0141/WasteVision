@@ -46,3 +46,20 @@ test("waste proposal matching maximizes recall rather than greedily consuming un
   ]}],{x:[{label:"x",score:1,box:[.03,0,.5,.5]},{label:"x",score:1,box:[0,0,.4,.5]}]},[.75]);
   assert.equal(result.results[0].matched,2);
 });
+
+test("trash detection counts false target proposals on exhaustive negative images",async()=>{
+  const {evaluateTrashDetection}=await import("../src/benchmark.js");
+  const r=evaluateTrashDetection(images,{"b.jpg":[{label:"anything",score:.9,box}],"empty.jpg":[{label:"cup",score:.9,box}]});
+  assert.equal(r.results[1].recall,1);
+  assert.equal(r.results[1].precision,.5);
+  assert.equal(r.results[1].falseTargetProposalsPerImage,.5);
+});
+test("trash detection manifest requires exhaustive annotations and rejects physical item/session leakage",()=>{
+  const a={...images[0],split:"validation",sessionId:"s1",boxes:[{label:"bottle",box,itemId:"physical-1"}]};
+  const b={...images[1],split:"test",sessionId:"s2"};
+  const manifest={version:1,task:"trash-detection",exhaustiveTargets:true,images:[a,b]};
+  assert.equal(validateManifest(manifest,["b.jpg","empty.jpg"]).length,2);
+  assert.throws(()=>validateManifest({...manifest,exhaustiveTargets:false},["b.jpg","empty.jpg"]),/exhaustive/);
+  assert.throws(()=>validateManifest({...manifest,images:[a,{...b,boxes:a.boxes}]},["b.jpg","empty.jpg"]),/leakage/);
+  assert.throws(()=>validateManifest({...manifest,images:[a,{...b,sessionId:"s1"}]},["b.jpg","empty.jpg"]),/leakage/);
+});

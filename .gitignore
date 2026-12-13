@@ -12,3 +12,6 @@ evaluation-data/
 taco-pilot-report.json
 
 __pycache__/
+memory-baseline.json
+taco-pilot-report-max5.json
+trash-detection-smoke.json

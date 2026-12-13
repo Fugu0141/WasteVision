@@ -1,6 +1,6 @@
 {
   "name": "waste-vision",
-  "version": "2.0.0-pre.2",
+  "version": "2.0.0-pre.3",
   "private": true,
   "description": "On-device object recognition SDK with temporal stabilization",
   "type": "module",
@@ -22,6 +22,7 @@
     "test": "node --test",
     "prepare:assets": "node scripts/prepare-assets.mjs",
     "prepare:segmentation": "node scripts/prepare-segmentation.mjs",
+    "benchmark:memory": "node scripts/replay-memory.mjs",
     "test:browser": "node scripts/smoke-benchmark.mjs"
   },
   "dependencies": {

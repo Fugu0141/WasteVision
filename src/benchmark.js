@@ -2,7 +2,7 @@
 export function validateManifest(manifest, filenames) {
   if (manifest?.version !== 1 || !Array.isArray(manifest.images) || !manifest.images.length)
     throw new TypeError("Expected version 1 and at least one image.");
-  if (manifest.task !== undefined && !["coco-detection", "waste-proposal"].includes(manifest.task))
+  if (manifest.task !== undefined && !["coco-detection", "waste-proposal", "trash-detection"].includes(manifest.task))
     throw new Error("Unknown benchmark task.");
   const names = new Set();
   const available = new Set(filenames);
@@ -18,6 +18,28 @@ export function validateManifest(manifest, filenames) {
           b.box[2] <= 0 || b.box[3] <= 0 ||
           b.box[0]+b.box[2] > 1.000001 || b.box[1]+b.box[3] > 1.000001)
         throw new Error("Invalid annotation: " + image.file);
+    }
+  }
+  if (manifest.task === "trash-detection") {
+    if (manifest.exhaustiveTargets !== true)
+      throw new Error("Trash detection requires exhaustive target annotations, including empty images.");
+    const itemSplits = new Map(), sessionSplits = new Map();
+    for (const image of manifest.images) {
+      if (!["train", "validation", "test"].includes(image.split) ||
+          typeof image.sessionId !== "string" || !image.sessionId.trim())
+        throw new Error("Missing split/sessionId: " + image.file);
+      const check = (map,id) => {
+        if (map.has(id) && map.get(id) !== image.split) throw new Error("Split leakage: " + id);
+        map.set(id,image.split);
+      };
+      check(sessionSplits,image.sessionId);
+      const seen = new Set();
+      for (const b of image.boxes) {
+        if (typeof b.itemId !== "string" || !b.itemId.trim() || seen.has(b.itemId))
+          throw new Error("Missing or duplicate physical itemId: " + image.file);
+        seen.add(b.itemId);
+        check(itemSplits,b.itemId);
+      }
     }
   }
   return manifest.images;
@@ -134,4 +156,16 @@ export function evaluateWasteProposals(images, predictions, thresholds = [0.3, 0
       perClass:[...byClass.values()].map(row=>({...row,recall:row.matched/row.total}))};
   });
   return {metric:"class_agnostic_proposal_recall_not_precision",results};
+}
+
+// Only use for exhaustively annotated target objects. Unmatched proposals are
+// false target proposals, not necessarily incorrect generic COCO detections.
+export function evaluateTrashDetection(images, predictions, thresholds = [0.3,0.5,0.75]) {
+  const proposal = evaluateWasteProposals(images,predictions,thresholds);
+  return {metric:"exhaustive_target_localization",results:proposal.results.map(r=>({
+    ...r, falseTargetProposals:r.proposals-r.matched,
+    precision:r.proposals?r.matched/r.proposals:null,
+    falseTargetProposalsPerImage:images.length?(r.proposals-r.matched)/images.length:null,
+    missedTargets:r.total-r.matched
+  }))};
 }

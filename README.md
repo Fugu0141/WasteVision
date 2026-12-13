@@ -1,10 +1,17 @@
 # WasteVision
 
-**V2.0 Preview 2 — Object detection, tracking & memory SDK (experimental)**
+**V2.0 Preview 3 — Object detection, tracking & memory SDK (experimental)**
 
 カメラに映った物体を自動でマークし、**物体ID / 色付きAR風枠 / 画像の自動切り出し / 非同期の認識結果 / 再登場時の結果再表示**を試すJavaScript SDKです。
 
 [**Open mobile demo**](https://fugu0141.github.io/WasteVision/) · [**Technical guide**](docs/AUTO-TRACKING.md)
+
+## What's new / V2.0 Preview 3（評価基盤の第一段階）
+
+- Trash Samurai向けの最大5枠・クラス非依存の対象検出評価、物理個体/セッションによるデータ分割の検証を追加。
+- `npm run benchmark:memory` で既存個体記憶の合成観測リプレイを実行し、復元、誤再利用、模擬AI回数を計測。
+- 実際の検出器・追跡・個体記憶の改良やスマホ評価はこれから行います。
+- [pre.3 基準評価とデータ形式](docs/PRE3-EVALUATION.md)
 
 ## What's new / V2.0 Preview 2
 
@@ -139,7 +146,7 @@ npm test
 npm run build
 ~~~
 
-**Experimental / V2.0 Preview 2** — API and package design may evolve.
+**Experimental / V2.0 Preview 3** — API and package design may evolve.
 
 ## License
 

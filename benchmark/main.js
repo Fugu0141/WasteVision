@@ -1,7 +1,7 @@
 import { FilesetResolver, ObjectDetector } from "@mediapipe/tasks-vision";
 import { createEmbeddingGemmaAnalyzer, WASTE_CHOICES } from "../src/adapters/decision.js";
 import { createInferenceMetrics } from "../src/metrics.js";
-import { validateManifest, evaluateDetection, evaluateClassification, evaluateWasteProposals } from "../src/benchmark.js";
+import { validateManifest, evaluateDetection, evaluateClassification, evaluateWasteProposals, evaluateTrashDetection } from "../src/benchmark.js";
 
 const MODELS=[
   {id:"efficientdet-lite0",file:"efficientdet_lite0.tflite",input:320,precision:"int8"},
@@ -48,7 +48,7 @@ async function detectModel(model,images,files,task,settings) {
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     return {...model,delegate:"CPU",bytes:bytes.byteLength,sha256,assetReadMs,initMs,firstInferenceMs,
-      warmLatency:timings.snapshot(),accuracy:task==="waste-proposal"?evaluateWasteProposals(images,predictions):evaluateDetection(images,predictions),predictions};
+      warmLatency:timings.snapshot(),accuracy:task==="trash-detection"?evaluateTrashDetection(images,predictions):task==="waste-proposal"?evaluateWasteProposals(images,predictions):evaluateDetection(images,predictions),predictions};
   }finally{detector.close();}
 }
 
@@ -84,15 +84,20 @@ $("run").addEventListener("click",async()=>{
     const files=new Map(selected.map(f=>[f.name,f]));
     if(files.size!==selected.length)throw new Error("Duplicate image filenames");
     const manifest=JSON.parse(await manifestFile.text());
-    const images=validateManifest(manifest,files.keys());
+    const allImages=validateManifest(manifest,files.keys());
     const task=manifest.task??"coco-detection";
-    const settings=task==="waste-proposal"?{scoreThreshold:.35,maxResults:8,oneWarmup:true}:{scoreThreshold:.01,maxResults:100,oneWarmup:true};
-    const report={schemaVersion:1,task,dataset:manifest.dataset??null,createdAt:new Date().toISOString(),sdkVersion:"2.0.0-pre.2",
+    const split=task==="trash-detection"?$("split").value:null;
+    const images=split?allImages.filter(i=>i.split===split):allImages;
+    if(!images.length)throw new Error("選択した分割に画像がありません。");
+    const settings=task==="trash-detection"?{scoreThreshold:Number($("threshold").value),maxResults:5,oneWarmup:true}:
+      task==="waste-proposal"?{scoreThreshold:.35,maxResults:Number($("proposalBudget").value),oneWarmup:true}:{scoreThreshold:.01,maxResults:100,oneWarmup:true};
+    if(!Number.isFinite(settings.scoreThreshold)||settings.scoreThreshold<0||settings.scoreThreshold>1)throw new Error("無効な検出しきい値");
+    const report={schemaVersion:1,task,dataset:manifest.dataset??null,createdAt:new Date().toISOString(),sdkVersion:"2.0.0-pre.3",
       browser:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,
       deviceMemoryGiB:navigator.deviceMemory??null,modelRuntime:"MediaPipe Tasks Vision 1.2.3 / Decision 1.4.0",
       manifestSha256:await hash(await manifestFile.arrayBuffer()),imageSha256:Object.create(null),
-      images:images.length,uniqueItemIds:new Set(images.map(i=>i.itemId)).size,
-      settings,models:[]};
+      images:images.length,uniqueItemIds:new Set(task==="trash-detection"?images.flatMap(i=>i.boxes.map(b=>b.itemId)):images.map(i=>i.itemId)).size,
+      split,settings,models:[]};
     for(const i of images) {
       report.imageSha256[i.file]=await hash(await files.get(i.file).arrayBuffer());
       if(i.imageSha256 && i.imageSha256!==report.imageSha256[i.file]) throw new Error("Image checksum mismatch: "+i.file);

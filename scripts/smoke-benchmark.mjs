@@ -7,6 +7,7 @@ import { resolve, dirname } from "node:path";
 import assert from "node:assert/strict";
 import { writeFile, readFile } from "node:fs/promises";
 const manifestPath=process.argv[2];
+const trashSmoke=!manifestPath&&process.env.TRASH_SMOKE==="1";
 const url="http://127.0.0.1:4175";
 const server=spawn(process.execPath,["node_modules/vite/bin/vite.js","preview","--host","127.0.0.1","--port","4175","--strictPort"],{stdio:"inherit"});
 let browser;
@@ -16,7 +17,7 @@ try {
     if(attempt===50)throw new Error("Vite preview startup failed");
     await sleep(200);
   }
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
   const page=await browser.newPage();
   await page.goto(url+"/benchmark.html");
   let expectedSamples=1;
@@ -36,9 +37,16 @@ try {
     return canvas.toDataURL("image/png").split(",")[1];
   });
   const manifest={version:1,images:[{file:"synthetic.png",itemId:"synthetic",boxes:[{label:"bottle",box:[175/480,60/360,130/480,260/360]}]}]};
+  if(trashSmoke){
+    manifest.task="trash-detection";
+    manifest.exhaustiveTargets=true;
+    Object.assign(manifest.images[0],{split:"validation",sessionId:"synthetic-session"});
+    manifest.images[0].boxes[0].itemId="synthetic-object";
+  }
   await page.locator("#manifest").setInputFiles({name:"manifest.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(manifest))});
   await page.locator("#images").setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:Buffer.from(fixture,"base64")});
   }
+  if(manifestPath && process.env.PROPOSAL_BUDGET)await page.locator("#proposalBudget").selectOption(process.env.PROPOSAL_BUDGET);
   await page.locator("#run").click();
   await page.waitForFunction(()=>!document.querySelector("#save").disabled||document.querySelector("#status").textContent.startsWith("評価失敗"),null,{timeout:240000});
   const report=JSON.parse(await page.locator("#output").textContent());
@@ -48,6 +56,11 @@ try {
     assert.equal(model.warmLatency.samples,expectedSamples);
     assert.ok(Number.isFinite(model.warmLatency.p95Ms));
     assert.match(model.sha256,/^[0-9a-f]{64}$/);
+    if(trashSmoke){
+      assert.equal(report.settings.maxResults,5);
+      assert.equal(model.accuracy.metric,"exhaustive_target_localization");
+      assert.ok(Number.isFinite(model.accuracy.results[1].falseTargetProposalsPerImage));
+    }
     if(manifestPath){
       const recall=model.accuracy.results.find(row=>row.iou===.5);
       assert.ok(recall.total>0);
@@ -60,8 +73,8 @@ try {
     const {imageSha256, ...aggregate}=report;
     aggregate.inputImageHashes=Object.values(imageSha256).sort();
     aggregate.models=report.models.map(({predictions,...model})=>model);
-    await writeFile("taco-pilot-report.json",JSON.stringify(aggregate,null,2));
-  }else await writeFile("benchmark-smoke.json",JSON.stringify({fixture:"synthetic; runtime smoke only, not accuracy or speed evidence",...report},null,2));
+    await writeFile(report.settings.maxResults===5?"taco-pilot-report-max5.json":"taco-pilot-report.json",JSON.stringify(aggregate,null,2));
+  }else await writeFile(trashSmoke?"trash-detection-smoke.json":"benchmark-smoke.json",JSON.stringify({fixture:"synthetic; runtime smoke only, not accuracy or speed evidence",...report},null,2));
 }finally{
   await browser?.close();
   server.kill();
