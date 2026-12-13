@@ -2,6 +2,8 @@
 export function validateManifest(manifest, filenames) {
   if (manifest?.version !== 1 || !Array.isArray(manifest.images) || !manifest.images.length)
     throw new TypeError("Expected version 1 and at least one image.");
+  if (manifest.task !== undefined && !["coco-detection", "waste-proposal"].includes(manifest.task))
+    throw new Error("Unknown benchmark task.");
   const names = new Set();
   const available = new Set(filenames);
   for (const image of manifest.images) {
@@ -87,4 +89,49 @@ export function evaluateClassification(rows) {
   return {samples:rows.length,coverage:accepted.length/rows.length,
     acceptedPrecision:accepted.length?correct/accepted.length:null,
     macroF1:perClass.length?perClass.reduce((s,r)=>s+r.f1,0)/perClass.length:null,perClass};
+}
+
+// Waste annotations are not exhaustive COCO labels. Measure only localization
+// recall, independent of predicted class, at the same threshold/budget as the scanner.
+export function evaluateWasteProposals(images, predictions, thresholds = [0.3, 0.5, 0.75]) {
+  if (images.some(i=>!Object.hasOwn(predictions,i.file))) throw new Error("Missing image predictions");
+  const total = images.reduce((n,i)=>n+i.boxes.length,0);
+  const classes = [...new Set(images.flatMap(i=>i.boxes.map(b=>b.label)))].sort();
+  const results = thresholds.map(iou=>{
+    let matched=0, proposals=0, matchedImages=0, positiveImages=0;
+    const byClass = new Map(classes.map(c=>[c,{label:c,total:0,matched:0}]));
+    for (const image of images) {
+      // Maximum-cardinality one-to-one bipartite matching prevents a box
+      // counting multiple pieces of litter or a greedy ordering bias.
+      const preds=predictions[image.file];
+      const target=image.boxes;
+      proposals+=preds.length;
+      if(target.length)positiveImages++;
+      const adj=target.map(t=>preds.map((p,i)=>({i,overlap:boxIoU(t.box,p.box)}))
+        .filter(p=>p.overlap>=iou).sort((a,b)=>b.overlap-a.overlap).map(p=>p.i));
+      const matchedTargets=new Map();
+      function augment(targetIndex, seen) {
+        for(const predictionIndex of adj[targetIndex]){
+          if(seen.has(predictionIndex))continue;
+          seen.add(predictionIndex);
+          if(!matchedTargets.has(predictionIndex)||augment(matchedTargets.get(predictionIndex),seen)){
+            matchedTargets.set(predictionIndex,targetIndex);return true;
+          }
+        }
+        return false;
+      }
+      for(let t=0;t<target.length;t++)augment(t,new Set());
+      const found=new Set(matchedTargets.values());
+      matched+=found.size;
+      if(found.size)matchedImages++;
+      target.forEach((t,index)=>{
+        const row=byClass.get(t.label);row.total++;
+        if(found.has(index))row.matched++;
+      });
+    }
+    return {iou,matched,total,recall:total?matched/total:null,positiveImages,matchedImages,
+      proposals,proposalsPerImage:images.length?proposals/images.length:null,
+      perClass:[...byClass.values()].map(row=>({...row,recall:row.matched/row.total}))};
+  });
+  return {metric:"class_agnostic_proposal_recall_not_precision",results};
 }

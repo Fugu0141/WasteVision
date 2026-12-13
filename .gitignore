@@ -8,3 +8,7 @@ public/models/*.task
 public/decision-wasm/
 public/models/*.litertlm
 benchmark-smoke.json
+evaluation-data/
+taco-pilot-report.json
+
+__pycache__/

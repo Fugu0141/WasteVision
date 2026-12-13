@@ -1,7 +1,7 @@
 import { FilesetResolver, ObjectDetector } from "@mediapipe/tasks-vision";
 import { createEmbeddingGemmaAnalyzer, WASTE_CHOICES } from "../src/adapters/decision.js";
 import { createInferenceMetrics } from "../src/metrics.js";
-import { validateManifest, evaluateDetection, evaluateClassification } from "../src/benchmark.js";
+import { validateManifest, evaluateDetection, evaluateClassification, evaluateWasteProposals } from "../src/benchmark.js";
 
 const MODELS=[
   {id:"efficientdet-lite0",file:"efficientdet_lite0.tflite",input:320,precision:"int8"},
@@ -12,7 +12,7 @@ const base=import.meta.env.BASE_URL;
 const $=id=>document.getElementById(id);
 const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
 const elapsed=start=>performance.now()-start;
-async function detectModel(model,images,files) {
+async function detectModel(model,images,files,task,settings) {
   const loadStart=performance.now();
   const response=await fetch(base+"models/"+model.file);
   if(!response.ok) throw new Error("Model download failed: "+response.status);
@@ -23,7 +23,7 @@ async function detectModel(model,images,files) {
   const wasm=await FilesetResolver.forVisionTasks(base+"wasm");
   const detector=await ObjectDetector.createFromOptions(wasm,{
     baseOptions:{modelAssetBuffer:bytes,delegate:"CPU"},
-    runningMode:"IMAGE",scoreThreshold:0.01,maxResults:100
+    runningMode:"IMAGE",scoreThreshold:settings.scoreThreshold,maxResults:settings.maxResults
   });
   const initMs=elapsed(initStart), timings=createInferenceMetrics({capacity:images.length});
   const predictions=Object.create(null);
@@ -48,7 +48,7 @@ async function detectModel(model,images,files) {
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     return {...model,delegate:"CPU",bytes:bytes.byteLength,sha256,assetReadMs,initMs,firstInferenceMs,
-      warmLatency:timings.snapshot(),accuracy:evaluateDetection(images,predictions),predictions};
+      warmLatency:timings.snapshot(),accuracy:task==="waste-proposal"?evaluateWasteProposals(images,predictions):evaluateDetection(images,predictions),predictions};
   }finally{detector.close();}
 }
 
@@ -85,16 +85,21 @@ $("run").addEventListener("click",async()=>{
     if(files.size!==selected.length)throw new Error("Duplicate image filenames");
     const manifest=JSON.parse(await manifestFile.text());
     const images=validateManifest(manifest,files.keys());
-    const report={schemaVersion:1,createdAt:new Date().toISOString(),sdkVersion:"2.0.0-pre.2",
+    const task=manifest.task??"coco-detection";
+    const settings=task==="waste-proposal"?{scoreThreshold:.35,maxResults:8,oneWarmup:true}:{scoreThreshold:.01,maxResults:100,oneWarmup:true};
+    const report={schemaVersion:1,task,dataset:manifest.dataset??null,createdAt:new Date().toISOString(),sdkVersion:"2.0.0-pre.2",
       browser:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,
       deviceMemoryGiB:navigator.deviceMemory??null,modelRuntime:"MediaPipe Tasks Vision 1.2.3 / Decision 1.4.0",
       manifestSha256:await hash(await manifestFile.arrayBuffer()),imageSha256:Object.create(null),
-      images:images.length,physicalItems:new Set(images.map(i=>i.itemId)).size,
-      settings:{scoreThreshold:.01,maxResults:100,oneWarmup:true},models:[]};
-    for(const i of images) report.imageSha256[i.file]=await hash(await files.get(i.file).arrayBuffer());
+      images:images.length,uniqueItemIds:new Set(images.map(i=>i.itemId)).size,
+      settings,models:[]};
+    for(const i of images) {
+      report.imageSha256[i.file]=await hash(await files.get(i.file).arrayBuffer());
+      if(i.imageSha256 && i.imageSha256!==report.imageSha256[i.file]) throw new Error("Image checksum mismatch: "+i.file);
+    }
     for(const model of MODELS) {
       $("status").textContent="評価中: "+model.id;
-      try{report.models.push(await detectModel(model,images,files));}
+      try{report.models.push(await detectModel(model,images,files,task,settings));}
       catch(error){report.models.push({...model,error:String(error)});}
       $("output").textContent=JSON.stringify(report,null,2);
     }

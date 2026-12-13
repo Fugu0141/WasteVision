@@ -60,7 +60,7 @@ WasteVision's original source remains MIT.
 - pre.1: optional real second-stage analyzer adapter, demo local file selection,
   confidence/margin abstention, detector timing, existing SDK compatibility,
   unit tests. Real WebGPU inference and physical device testing pending.
-- pre.2: [benchmark runner](BENCHMARK.md) implemented for Lite0/Lite2/SSD and optional crop recognition; corpus collection, actual device testing and further models pending. Compare
+- pre.2: [benchmark runner](BENCHMARK.md) implemented for Lite0/Lite2/SSD and optional crop recognition; a 25-image TACO/OpenLitterMap proposal pilot is prepared; broader corpus collection, actual device testing and further models pending. Compare
   RF-DETR Nano and zero-shot vs lightweight supervised classifier; validate
   cold startup, model footprint and battery/thermal load. Collect locally
   licensed waste photos, separate train/validation/test by physical item.

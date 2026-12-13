@@ -11,6 +11,7 @@
 - Lite0 / Lite2 / SSD MobileNetV2 を同一画像から比較するローカル評価ページ（`/benchmark.html`）。
 - モデルと画像のSHA-256、初期化・初回・ウォーム推論時間、簡易APと分類のF1・棄却率を記録。
 - 任意の詳細認識モデルも画像クロップ単位で比較可能。
+- TACO / OpenLitterMap の公開研究データを用いた25画像のごみ位置再現率パイロット。画像はリポジトリに含めません。
 - [ベンチマークの実行方法・評価上の注意](docs/BENCHMARK.md)
 
 ## What's new / V2.0 Preview 1

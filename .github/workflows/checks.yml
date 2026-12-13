@@ -31,3 +31,19 @@ jobs:
           name: benchmark-smoke
           path: benchmark-smoke.json
           if-no-files-found: ignore
+      - name: Install Pillow for TACO pilot
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
+        run: python3 -m pip install Pillow==13.0.0
+      - name: Prepare research evaluation images (never upload)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
+        run: python3 scripts/prepare-taco.py
+      - name: Evaluate waste proposal recall
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview'
+        run: node scripts/smoke-benchmark.mjs evaluation-data/taco-pilot/manifest.json
+      - name: Upload aggregate TACO evaluation
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2.0-preview' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: taco-pilot-report
+          path: taco-pilot-report.json
+          if-no-files-found: ignore

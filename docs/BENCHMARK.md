@@ -85,3 +85,60 @@ user agent and hardware concurrency, not physical device temperature/battery.
   weights. Run locally with `npx playwright install chromium`,
   `npm run build`, then `npm run test:browser`. Its one synthetic image is
   not meaningful recognition accuracy or latency evidence.
+
+## TACO / OpenLitterMap pilot — waste proposal recall
+
+COCO-trained detectors have no explicit labels for many litter classes.
+Comparing their labels directly against TACO waste labels would produce
+misleading mAP. Instead, we test whether each annotated litter item has
+an overlapping detector box, regardless of its predicted label.
+
+Setup (Python with Pillow 13.0.0):
+```sh
+python3 -m pip install Pillow==13.0.0
+python3 scripts/prepare-taco.py
+npm install
+npm run prepare:assets
+npm run build
+npx playwright install chromium
+node scripts/smoke-benchmark.mjs evaluation-data/taco-pilot/manifest.json
+```
+
+The benchmark page also accepts this manifest with its local images.
+The pilot selects 5 distinct source images from each of 5 target groups
+(bottles, cans, cups, wraps and paper/cartons), total 25 images, without
+using model predictions. All non-crowd litter annotations in each selected
+image are included (not just the target that qualified the image).
+Selection is deterministic by fixed seed and pinned TACO revision+annotation
+SHA-256. A download/orientation failure fails the run rather than silently
+replacing the image. Image bytes are SHA-256 checked at inference time.
+Photos are resized to a maximum 1280px edge, orientation checked against
+source annotation dimensions; image metadata is removed.
+
+The source-image IDs are distinct, not verified physical-item identities.
+The pilot is exploratory, not representative of all waste categories,
+Japanese household waste, or a held-out training split for future models.
+Battery and food-scrap class coverage requires separate local data collection.
+Selection is limited to TACO records with the OpenLitterMap attribution
+marker and official OLM image URL. The annotation/metadata source is
+[TACO](https://github.com/pedropro/TACO), Pedro F. Proença and Pedro Simões,
+[TACO paper](https://arxiv.org/abs/2003.06975), with OpenLitterMap & Contributors
+(ODbL source marker). Individual photo rights may differ from database
+licensing; use this local pilot for research evaluation only. Do not
+redistribute the image files, and review individual terms before other uses.
+No source photos or annotated manifest are shipped in the repository or
+uploaded as CI artifacts; the public report contains only aggregate metrics
+and checksums.
+
+For proposal mode the score threshold is 0.35 and max results is 8
+(the scanner settings), still-image CPU inference. Report class-independent
+maximum one-to-one matching at IoU 0.3, 0.5 and 0.75, per-category recall,
+positive images with any matched item, and proposal counts. These are
+localization recall measurements, **not** classification accuracy, precision
+or COCO mAP. TACO does not exhaustively annotate non-waste objects, so
+unmatched proposals are not called false positives.
+
+The pilot CI is run on pushes to the preview branch; the normal synthetic
+smoke remains for all branches. Real-device video timing, temperature,
+independent crop classification (including unknowns), and a broader
+predeclared evaluation corpus are still required.

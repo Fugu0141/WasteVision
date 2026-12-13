@@ -3,8 +3,10 @@ import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
+import { resolve, dirname } from "node:path";
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { writeFile, readFile } from "node:fs/promises";
+const manifestPath=process.argv[2];
 const url="http://127.0.0.1:4175";
 const server=spawn(process.execPath,["node_modules/vite/bin/vite.js","preview","--host","127.0.0.1","--port","4175","--strictPort"],{stdio:"inherit"});
 let browser;
@@ -17,6 +19,14 @@ try {
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage();
   await page.goto(url+"/benchmark.html");
+  let expectedSamples=1;
+  if(manifestPath){
+    const manifest=JSON.parse(await readFile(manifestPath,"utf8"));
+    assert.equal(manifest.task,"waste-proposal");
+    expectedSamples=manifest.images.length;
+    await page.locator("#manifest").setInputFiles(resolve(manifestPath));
+    await page.locator("#images").setInputFiles(manifest.images.map(i=>resolve(dirname(manifestPath),"images",i.file)));
+  }else{
   const fixture=await page.evaluate(()=>{
     const canvas=document.createElement("canvas");canvas.width=480;canvas.height=360;
     const c=canvas.getContext("2d");
@@ -28,18 +38,30 @@ try {
   const manifest={version:1,images:[{file:"synthetic.png",itemId:"synthetic",boxes:[{label:"bottle",box:[175/480,60/360,130/480,260/360]}]}]};
   await page.locator("#manifest").setInputFiles({name:"manifest.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(manifest))});
   await page.locator("#images").setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:Buffer.from(fixture,"base64")});
+  }
   await page.locator("#run").click();
-  await page.waitForFunction(()=>!document.querySelector("#save").disabled||document.querySelector("#status").textContent.startsWith("評価失敗"),null,{timeout:120000});
+  await page.waitForFunction(()=>!document.querySelector("#save").disabled||document.querySelector("#status").textContent.startsWith("評価失敗"),null,{timeout:240000});
   const report=JSON.parse(await page.locator("#output").textContent());
   assert.equal(report.models.length,3);
   for(const model of report.models){
     assert.ok(!model.error,model.id+": "+model.error);
-    assert.equal(model.warmLatency.samples,1);
+    assert.equal(model.warmLatency.samples,expectedSamples);
     assert.ok(Number.isFinite(model.warmLatency.p95Ms));
     assert.match(model.sha256,/^[0-9a-f]{64}$/);
-    console.log(model.id,model.bytes,"bytes; single synthetic input",model.warmLatency.p95Ms,"ms");
+    if(manifestPath){
+      const recall=model.accuracy.results.find(row=>row.iou===.5);
+      assert.ok(recall.total>0);
+      console.log(model.id,"recall@.5",recall.matched+"/"+recall.total,"p50",model.warmLatency.medianMs,"p95",model.warmLatency.p95Ms);
+    }else console.log(model.id,model.bytes,"bytes; single synthetic input",model.warmLatency.p95Ms,"ms");
   }
-  await writeFile("benchmark-smoke.json",JSON.stringify({fixture:"synthetic; runtime smoke only, not accuracy or speed evidence",...report},null,2));
+  if(manifestPath){
+    // Public CI output: aggregate metrics and hashes only, never source photos,
+    // file identifiers, raw detections, annotations or contributor metadata.
+    const {imageSha256, ...aggregate}=report;
+    aggregate.inputImageHashes=Object.values(imageSha256).sort();
+    aggregate.models=report.models.map(({predictions,...model})=>model);
+    await writeFile("taco-pilot-report.json",JSON.stringify(aggregate,null,2));
+  }else await writeFile("benchmark-smoke.json",JSON.stringify({fixture:"synthetic; runtime smoke only, not accuracy or speed evidence",...report},null,2));
 }finally{
   await browser?.close();
   server.kill();

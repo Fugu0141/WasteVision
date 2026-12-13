@@ -29,3 +29,20 @@ test("crop metrics penalize abstention in recall and false acceptance of unknown
   assert.equal(result.macroF1,.5);
   assert.equal(evaluateClassification([{expected:"paper",predicted:"unknown"}]).acceptedPrecision,null);
 });
+
+test("waste proposal recall ignores label and uses one-to-one matching", async ()=>{
+  const {evaluateWasteProposals}=await import("../src/benchmark.js");
+  const images=[{file:"x",boxes:[{label:"can",box:[0,0,.4,.4]},{label:"wrapper",box:[0,0,.4,.4]}]}];
+  const result=evaluateWasteProposals(images,{x:[{label:"bottle",score:.8,box:[0,0,.4,.4]}]});
+  assert.equal(result.results[1].matched,1);
+  assert.equal(result.results[1].recall,.5);
+  assert.equal(result.results[1].proposals,1);
+  assert.equal(result.metric,"class_agnostic_proposal_recall_not_precision");
+});
+test("waste proposal matching maximizes recall rather than greedily consuming unique boxes", async ()=>{
+  const {evaluateWasteProposals}=await import("../src/benchmark.js");
+  const result=evaluateWasteProposals([{file:"x",boxes:[
+    {label:"can",box:[0,0,.5,.5]}, {label:"paper",box:[.1,0,.5,.5]}
+  ]}],{x:[{label:"x",score:1,box:[.03,0,.5,.5]},{label:"x",score:1,box:[0,0,.4,.5]}]},[.75]);
+  assert.equal(result.results[0].matched,2);
+});
