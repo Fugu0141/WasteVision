@@ -1,112 +1,167 @@
-# WasteVision V2.0 — design and release plan
+# WasteVision 2.0 開発計画 — 見つける・追い続ける・思い出す
 
-Date: 2026-12-13. Initial implementation: 2.0.0-pre.1; current: 2.0.0-pre.2 (benchmark tooling).
+改訂日: 2026-12-13 / 開発ブランチ: `v2.0-preview` / 現在の実装: 2.0.0-pre.2
 
-## Goal
+本計画は旧 V2.0 計画を置き換える。Trash Samurai の実際の利用方法を基準に要求を定義し、モデルの採否はその要求に対する比較評価で決める。pre.1 / pre.2 の実装と評価は研究資産として保持する。
 
-Improve recognition coverage without losing the web-first, private, local SDK
-and real-time overlay. Preserve the detector, temporal stabilization, crop,
-identity and async metadata APIs. No cloud inference by default. Material and
-municipality disposal rules remain distinct from visual identification.
+## 1. 目指す体験
 
-## Architecture
+旅行者がスマホをごみに向けると、その物をすぐに囲み、安定した写真を外部の識別処理へ渡す。一度識別した物を再び視野に入れたときは、同じ物だと十分に確かめられる場合に限り、前回の結果を端末内からすばやく復元する。
 
-1. Fast detector (EfficientDet Lite0 CPU default; Lite2 comparison) supplies
-   boxes and provisional labels. Existing normalized detector contract stays.
-2. Existing registry associates observations and crops stable objects only.
-3. Optional detail analyzer classifies JPEG crops using MediaPipe Decision Maker
-   1.4.0 + EmbeddingGemma 2 Text Vision 440M, with prewarmed candidate
-   descriptions and single-flight execution. No free-text generation.
-4. Choice probabilities are experimental visual evidence; abstain when top
-   score < 0.65, margin < 0.20, "other" wins, or output is inconsistent.
-   Thresholds are provisional, NOT calibrated on a waste dataset.
-   Always leave material unknown and require confirmation. Candidate scores
-   are not measured probabilities of material composition.
-5. Host app consumes metadata on the original ID. Existing visual identity
-   heuristics may confuse similar items; don't treat an ID as ground truth.
+V2.0 の最優先課題は次の三つである。
 
-## Models and deployment
-
-| Candidate | Purpose | Decision |
+| 軸 | 目的 | 解決する失敗 |
 | --- | --- | --- |
-| EfficientDet Lite0/2 | COCO boxes; established local baseline | Retain |
-| SSD MobileNetV2 (256x256) | Faster low-end baseline, lower accuracy | Measure later |
-| EmbeddingGemma 2 Text Vision 440M | Crop classification, semantic search | Optional preview |
-| RF-DETR Nano | Waste-specific fine-tuning, ONNX experiment | Evaluate export/runtime/license |
-| Waste-trained lightweight detector/classifier | New classes and lower resource targets | Train after dataset design |
+| Object Detection | ごみの位置を正確に見つける | 小さい物・潰れた容器・未知の物に枠が出ない |
+| Object Tracking | カメラが動いても同じ物の枠とIDを保つ | 枠のちらつき、ずれ、IDの入れ替わり |
+| Object Memory / Re-ID | 視野から消えた物を再発見し、識別結果を再利用する | 同じ物へのAI問い合わせ、待ち時間、別の物への誤った結果の再利用 |
 
-EmbeddingGemma 2 440M is ~388 MB in LiteRT-LM format and requires WebGPU in
-Web Decision Maker. It does not output bounding boxes. The 270M text-only
-variant is inapplicable; 740M includes audio and is unnecessarily larger.
-Do not auto-download this large model. The demo accepts a user-selected
-trusted local .litertlm file and hosts only the SDK WASM assets. Browsers
-without WebGPU can use the detector-only mode by deselecting/reloading the
-page. Third-party runtime telemetry and connection behavior require network
-audit; never promise completely offline operation prior to that audit.
-Default camera processing sends no crops to an application server.
+三軸をつなぐ共通機能として、撮影品質の選択・切り出し・非同期処理を改善する。新しい大型モデルを動かすこと自体は成功条件ではない。
 
-Reference docs (checked 2026-12-13):
-- https://developers.googleblog.com/en/on-device-structured-decisions-in-google-ai-edge-gallery/
-- https://developers.google.com/edge/mediapipe/solutions/decision/decision_maker
-- https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm
-- https://developers.google.com/edge/mediapipe/solutions/vision/object_detector
-- https://rfdetr.roboflow.com/
+## 2. 責務と互換性
 
-Review licenses and exact weight versions/checksums before distributing models.
-WasteVision's original source remains MIT.
+| 層 | 責務 |
+| --- | --- |
+| WasteVision (端末) | 位置検出、追跡、特徴抽出、同一個体の照合、画像切り出し、アプリ提供の解析処理との連携 |
+| Trash Samurai / AI Gateway | 画像から実際の Item 一覧にあるごみのキーを選択。不明なら不明として扱う |
+| Trash Samurai / DB | 選択された自治体・言語・キーに基づく分別区分、手順、注意、情報源の管理 |
 
-## Milestones
+検出ラベルは種類の判定ではない。SDKの必須経路にごみの固定分類や自治体ルールを組み込まない。検出ラベルを追跡の補助に使う場合も、ラベルに依存しない方式との比較を行う。SDKは任意のアプリが使える汎用部品であり、標準で外部に写真を送信しない。
 
-- pre.1: optional real second-stage analyzer adapter, demo local file selection,
-  confidence/margin abstention, detector timing, existing SDK compatibility,
-  unit tests. Real WebGPU inference and physical device testing pending.
-- pre.2: [benchmark runner](BENCHMARK.md) implemented for Lite0/Lite2/SSD and optional crop recognition; a 25-image TACO/OpenLitterMap proposal pilot is prepared; broader corpus collection, actual device testing and further models pending. Compare
-  RF-DETR Nano and zero-shot vs lightweight supervised classifier; validate
-  cold startup, model footprint and battery/thermal load. Collect locally
-  licensed waste photos, separate train/validation/test by physical item.
-- pre.3: class-agnostic proposals or user-chosen ROI for unseen objects.
-  COCO boxes still gate automatic recognition in pre.1. Investigate OCR and
-  recycling-mark models, distinguish visible cues from verified materials.
-- beta: calibrated reject policy, confusion matrix per class and unknowns,
-  optional semantic re-ID (do not replace physical identity with similarity),
-  Web Worker execution where supported, device-aware scheduling and reliable
-  fallback, offline install/cache and privacy review.
-- 2.0 release: device acceptance criteria met, docs, reproducible model assets,
-  no regressions, no material/disposal certainty without independent evidence.
+Trash Samurai は `src/features/wastevision/useWasteVision.ts` を唯一のSDK接続点として利用している（提供された仕組みガイドに基づく）。次を互換性の基準とする。
 
-## Provisional acceptance goals, not measured results
+- `createWasteScanner` / `createMediaPipeDetector`、`createObjectRegistry`、`createAutoRecognition`、`recognition.ingest` とアプリ提供の `analyze` コールバック。
+- 初期設定は検出約5回/秒、安定観測3回、表示枠最大5個、解析同時最大2件。比較で改善を示すまで現行設定を基準にする。
+- `overlay: null` と React による枠・アイコン描画、`metadata.key` の元の物体IDへの対応、TypeScript型定義。
+- 黄（観測中）・青（解析中）・緑（識別済み）を維持。不明・失敗・照合保留を緑にしない。互換性を壊す変更には移行手順と契約テストを用意する。
+- 物体検出に失敗しても、アプリの手動撮影・画質チェック・再撮影経路を維持する。
 
-Use Pixel 7 Pro (Android Chrome), Surface Go 4 (Ubuntu Chrome), and an iOS
-Safari device if available; lower-end CPU-only browser must retain basic mode.
-On the same held-out photos/video run every candidate; report native device,
-browser, runtime, model hash, precision and input size. At least 30 distinct
-items per candidate class plus non-waste/ambiguous distractors; for detection,
-annotate boxes and report mAP50:95; for detail classification report macro F1,
-per-class precision/recall, reject rate and precision among accepted cases.
-Target accepted precision >= 90% and report coverage (avoid rejecting all).
-Record cold start, p50/p95 detector latency, crop classification p50/p95,
-actual scan interval, memory, model download and temperature/battery over
-15 minutes; initial targets: detector p95 <= 150 ms and detail p95 <= 2 s
-on supported WebGPU devices. Adjust only with measured evidence.
-Verify camera denial, cancellation, missing WebGPU, bad model files, no stale
-ID attachment, clearing records, and no photo upload in network traces.
+## 3. 新しい処理構成
 
-## Preview usage
-
-Run npm install, npm run prepare:assets, npm run dev. Open HTTPS or localhost.
-Use a trusted 440M model from the link above and select the .litertlm in the
-demo before starting. The model is optional; no file gives baseline behavior.
-To reclassify already remembered objects under another model, clear records.
-The default demo no longer fabricates a delayed AI reply. Basic mode records
-the local detector label with explicit provenance; neither mode verifies
-materials. Class selection does not imply local disposal advice.
-
-SDK:
-```js
-import { createEmbeddingGemmaAnalyzer } from "waste-vision/adapters/decision";
-const detail = await createEmbeddingGemmaAnalyzer({
-  wasmPath: "./decision-wasm", modelUrl: "./models/embeddinggemma2-vision.litertlm"
-});
-// Pass detail.analyze to createAutoRecognition({video, registry, analyze}).
-// Await detail.close() when finished.
+```mermaid
+flowchart TD
+  A[カメラ映像] --> B[物体候補の検出]
+  B --> C[追跡と安定した枠]
+  A --> C
+  C --> D[画質・軽量な見た目の特徴]
+  D --> E{過去の個体に一致するか}
+  E -->|十分な根拠あり| F[既存IDと有効な結果を復元]
+  E -->|新規・不確実・結果期限切れ| G[新規IDまたは結果の再取得]
+  G --> H[最良フレームから切り出し]
+  H --> I[アプリの analyze]
+  I --> J[結果を元IDに記録]
+  F --> K[アプリにID・枠・結果を通知]
+  J --> K
+  K --> L[Trash Samurai: key と区・言語から DB を参照]
 ```
+
+撮影品質が足りなければ解析・確定を保留する。認識済みの再登場では、新しい位置の検出と照合は必要だが、既存の有効な結果を使うため外部AIを待たない。SDKは結果の意味を解釈せず、アプリのメタデータとして保持する。
+
+### A. 物体検出
+
+1. 現行 EfficientDet Lite0 を固定した基準とし、入力解像度・しきい値・小物へのROI・候補数を同条件で比較する。候補数の増加で関連のない枠を増やすだけでは不合格とする。
+2. Lite2 / SSD MobileNetV2 を再評価し、クラス非依存の物体候補モデル、軽量な新しい検出モデル、必要ならごみ向け学習済みモデルを候補に追加する。汎用SDKでは交換可能な detector adapter として扱う。
+3. 未知の物に対してはタップ等のROI指定や任意のセグメンテーションを補助手段として検証する。手動経路とは区別し、自動で見つけられた率をごまかさない。
+4. ライセンス、重みのハッシュ、ブラウザでの実行可否、配布サイズ、初期化、CPU/GPU負荷と精度を比較して選ぶ。現行モデルを残す判断も認める。
+
+### B. 追跡と表示の安定性
+
+- 検出の更新時刻と描画時刻を分け、検出の間を軽量な位置予測・オプティカルフロー等で補えるか実験する。
+- 位置・移動・重なり・見た目を使って対応付ける。遮蔽、急なカメラ移動、不確実性の増大で追跡を解除または再検出する。定期的な検出で新たに入った物も発見する。
+- 過去フレームの無制限な待ち行列を作らず、処理が遅い場合は最新フレームを優先する。CPUのみの端末では検出頻度や解像度を調整し、映像を止めない。
+- `scanner.js` / `temporal.js` の責務を整理し、補間で見た目が滑らかになっても物理的な追跡精度が悪化していないことを検証する。
+
+### C. Object Memory — 高速で慎重な再認識
+
+単なる同じ種類の判定ではなく、前回見た物理的な個体の確認を行う。追跡中のID維持と、視野を離れた後の再同定を別の問題として評価する。
+
+| 段階 | 設計 |
+| --- | --- |
+| 短期記憶 | 現在のトラックと最近見失ったトラック。位置、移動、最終観測時刻から候補を絞る |
+| 個体記憶 | 最大24時間の特徴量とID・解析結果。限られた数の異なる視点の特徴量を保持する案を検証 |
+| 照合（高速経路） | 現行の色・模様・形状等の軽量特徴量で候補を絞り、明確な一致だけを採用 |
+| 照合（確認経路） | 曖昧な上位候補には追加フレームや局所特徴・小型画像埋め込みを使い、最良スコアと次点との差を確認 |
+| 棄却 | 同一個体の根拠が弱い場合は統合しない。新しいIDとして扱うか追加観測する |
+
+Trash Samurai 独自の `identity.js` の方角アンカーを、SDK本体へ取り込む候補とする。アプリの orientation / anchor / fov から供給されるセンサー情報は任意のヒントとして扱う。方角は最大10分・カメラ停止で破棄し、端末の移動・磁気誤差・センサー無しを考慮する。方角だけで同一個体とみなさず、3D地図を作成できるとは主張しない。
+
+同一銘柄の容器が近くに複数ある場合など、RGB映像と方角だけでは物理的な個体を区別できないことがある。誤って以前の結果を表示するより再問い合わせを選ぶ。照合に使う特徴量は分類の確信度ではない。
+
+解析処理については以下を必須にする。
+
+- ID単位の同時問い合わせを重複排除し、解析中に物体が移動・消失しても別IDに結果を付けない。
+- 保存結果の有効期限、解析器/アイテム一覧のバージョン、特徴量スキーマを区別する。有効性を失った結果や不明結果を成功扱いしない。
+- セッション停止・記録消去後の古いコールバックを無効化し、失敗の再試行は上限・間隔を設ける。
+- 画像は保存せず、特徴量とメタデータにサイズ上限・期限・消去手段を設ける。自治体や言語の変更はDBの結果参照を更新するもので、個体の識別自体とは分ける。
+
+### D. 切り出しと解析連携
+
+- 連続観測から鮮明さ、明るさ、枠のサイズ・切れを評価し、十分な品質の画像を選ぶ。安定観測3回を起点に時間上限も比較する。
+- 適切な余白をつけて切り出し、材質・印刷・形状などの手掛かりを欠落させない。矩形と任意のマスクの有用性を比較し、一方を決め打ちしない。
+- 解析へ渡すID・画像時刻・品質情報を明確化する。メモリ内の画像を必要期間だけ保持する。
+- `appearance.js` / `identity.js` / `extensions/auto-recognition.js` を主な変更対象とし、非同期テストで応答順の逆転や停止・消去を検証する。
+
+## 4. 評価を先に設計する
+
+### これまでに判明したこと
+
+pre.1 はオプションのローカル詳細分類（Google MediaPipe Decision Maker と EmbeddingGemma 2 Text Vision 440M）を実装した。pre.2 は再現可能な[評価ランナー](BENCHMARK.md)を導入した。いずれも保持するが、詳細分類は本計画の必須機能ではない。約388MBのモデルの実機推論は未確認で、必須ダウンロードにはしない。旧計画のモデル資料・利用法は[改訂前の計画](https://github.com/Fugu0141/WasteVision/blob/dc66d2c5b5e928b1cc2794099ff33a65740a37a3/docs/V2-PLAN.md)を参照する。
+
+TACO/OpenLitterMap の25画像・非crowd注釈145件のパイロットでは、種類を問わない位置の一致（IoU 0.5、しきい値0.35、候補最大8）について次の結果を得た。
+
+| モデル | 位置再現率 | ウォーム推論 p95（CI CPU Chromium） |
+| --- | ---: | ---: |
+| EfficientDet Lite0 | 5/145 (3.45%) | 73 ms |
+| EfficientDet Lite2 | 8/145 (5.52%) | 187.6 ms |
+| SSD MobileNetV2 | 6/145 (4.14%) | 73.1 ms |
+
+[実行記録](https://github.com/Fugu0141/WasteVision/actions/runs/49052455222)。屋外の小さなごみを多く含む探索評価で、25画像は異なる物理個体であると確認されたものではない。家庭ごみにカメラを向ける場面でも同じ数値になるとは限らず、分類精度や誤検出率、スマホの速度を表さない。新モデルへの交換を決める根拠にはまだ不足している。
+
+### Trash Samurai の利用場面を再現するデータ
+
+- 実際のDBの Item 一覧（現行ガイドでは13種類）を確定し、各種類を目安30個体以上、異なる見た目の物で収集する。初期パイロットは少数でも開始し、正式評価の不足数は明示する。
+- 通常の室内、自然光・暗所・反射、背景が複雑な場所、大小・潰れ・部分遮蔽、複数のごみ、対象が存在しない場面を含める。ごみかどうか曖昧な物も別枠で扱う。
+- 動画は画面外への移動と復帰、カメラの回転と平行移動、見ていない間に物を入れ替える場面、同種・同色の別個体、センサー無し、複数視点で記録する。
+- 物体枠、物理個体ID、観測/遮蔽区間、再出現時刻、キー（判明時のみ）を注釈する。正解は種類と個体IDを分離する。
+- 学習・調整・最終テストを物理個体と撮影セッション単位で分離し、同一個体の別視点を別分割に混ぜない。候補・設定と合格基準はテスト前に固定する。
+- 写真・動画の権利、人物や個人情報を確認してローカル管理する。元画像を公開リポジトリやCI成果物に含めない。機種、バージョン、撮影条件、モデルハッシュ、集計方法を記録する。
+
+### 合格指標（初期提案。実測ではない）
+
+現行設定をベースラインとし、Pixel 7 Pro の Chrome を主評価端末、Surface Go 4 の Ubuntu Chrome をCPU評価端末にする。iOS Safari は入手できる実機で別に検証する。
+
+| 評価対象 | 初期評価目標 / 計測方法 |
+| --- | --- |
+| 位置検出 | 対象が識別可能な注釈区間で、IoU≥0.5 の1対1マッチによる再現率90%以上を目標。最大5枠で精度・誤枠/フレーム・種類別再現率・初回枠までの時間も報告し、誤枠を増やして達成しない |
+| 追跡 | IDF1、ID switch、枠欠落・ずれ、描画FPS、検出更新頻度。ベースラインよりID switch・枠欠落を減らす |
+| 画像品質 | 最初に対象が見えてから解析用画像を準備するまで p95 1秒以内を目標。切り出し欠け・画質・固定の解析器でのキー正解率/棄却率を比較 |
+| 個体の再同定 | 真の再出現の結果復元率95%以上を目標。別個体の試行を分母とする誤統合率1%以下を目標。同一外観で曖昧な試行は別集計し、棄却を許す |
+| 再認識速度 | 有効な結果をもつ個体の安定した観測が得られてからローカル復元まで p95 200ms以内、再出現してから表示まで p95 1秒以内を目標。復元率と一緒に報告 |
+| AI問い合わせ | 確実に再同定でき有効な結果がある場合は0回。新規個体への通常の成功問い合わせは1回。物理個体・セッションあたりの回数、誤再利用、重複問い合わせ、失敗時の再試行を集計 |
+| 端末性能 | 初回起動、ウォーム p50/p95、実効検出頻度（現行約5回/秒を基準）、メモリ、配布量、電池・発熱（15分以上）を実機で比較。CPUフォールバックを検証 |
+| 整合性・プライバシー | 誤IDへの遅延応答の付与、停止/消去後の復活、許可拒否時の停止失敗、意図しない外部送信、元画像の永続保存が契約テストと監査で発生しない |
+
+率は母数・棄却数・条件別結果・信頼区間を添える。十分な負例がないまま誤統合率の達成を宣言しない。速度は成功した復元だけでなく全再出現の待ち時間と失敗も報告し、棄却を増やすだけで改善とはしない。目標値は最初の基準測定後、最終評価前にレビューして確定する。自治体ルールの正しさ・翻訳の正しさは別途Trash Samurai側で確認する。
+
+## 5. 開発ロードマップとレビューゲート
+
+| リリース | 成果物 | 次へ進む条件 |
+| --- | --- | --- |
+| 2.0.0-pre.1 / pre.2（実装済み） | 任意の詳細分類アダプタ、評価ランナー、探索パイロット | 歴史的な評価結果を保持 |
+| pre.3 — 評価基盤と位置検出 | Item一覧と評価データ仕様、動画/静止画ベンチ、現行設定の基準測定、検出候補比較 | Trash Samurai相当の条件で位置精度・速度・負荷を比較し、検出器の採否をレビュー |
+| pre.4 — 追跡と撮影品質 | 軽量追跡、再検出制御、無駄なフレームの削減、最良クロップ選択 | ID switch・枠欠落・品質・表示遅延を比較し、従来の非同期APIを維持 |
+| pre.5 — Object Memory | 二段階照合、複数視点記憶の比較、任意の方角補助、解析重複排除、期限管理 | 再出現・別個体の入れ替え・遅延応答の試験で速度、復元率、誤結合、AI回数をレビュー |
+| beta — Trash Samurai 統合 | React hook/型の更新案、既存ルートとの互換テスト、スマホでの実利用評価 | 固定の疑似解析器を用いた再現性のある試験と、許可を得た実AIの限定検証を完了。手動経路を維持 |
+| 2.0.0 — 正式版 | 合意済みの合格基準、モデル/アセット情報、移行手順、評価レポート | 人によるレビューと実機評価を通過した変更だけをマージ・公開 |
+
+各段階でテスト・ビルド・再現可能な評価レポート・既存実装との比較を行う。次の段階への移行はレビュー後とする。各機能は独立にオン/オフできる設計を優先し、性能や精度が悪化した場合は既存経路に戻せるようにする。端末が用意できない実機評価は未実施と記録し、CIを実機の代用にしない。
+
+## 6. 次の作業（pre.3）
+
+- [ ] Trash Samurai の実際の Item 一覧、SDKのコピー差分と `useWasteVision.ts` の契約を確認する。
+- [ ] 検出・追跡・個体記憶・解析回数を観測できる画像/動画ベンチマーク仕様を確定する。
+- [ ] 現行の構成（5回/秒、3観測、最大5枠、同時2解析）で、初回発見・見失い・再発見・誤結合の基準値を取得する。
+- [ ] 家庭ごみの撮影セットを少数から収集し、現行検出器と軽量候補を同じ条件で比較する。
+- [ ] 結果を PR でレビューし、モデルの交換・調整・追跡改善の優先順を決定する。
+
+開発は `v2.0-preview` の [Draft PR #5](https://github.com/Fugu0141/WasteVision/pull/5) で継続する。現段階では新モデル・目標数値・実装方法は未確定であり、計画の承認だけで精度・速度改善が達成されたとは扱わない。

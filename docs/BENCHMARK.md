@@ -142,3 +142,7 @@ The pilot CI is run on pushes to the preview branch; the normal synthetic
 smoke remains for all branches. Real-device video timing, temperature,
 independent crop classification (including unknowns), and a broader
 predeclared evaluation corpus are still required.
+
+## V2.0 改訂計画との関係
+
+この文書は pre.2 の評価手順と探索評価の記録を保持する。今後の主評価は [改訂版 V2.0 計画](V2-PLAN.md) に従い、Trash Samurai 相当の撮影条件で位置検出・追跡・個体の再同定・解析問い合わせ回数を測定する。屋外ごみの位置再現率や分類器単独の評価は補助データとして扱う。

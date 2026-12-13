@@ -1,6 +1,6 @@
 # WasteVision
 
-**V2.0 Preview 2 — Two-stage on-device recognition SDK (experimental)**
+**V2.0 Preview 2 — Object detection, tracking & memory SDK (experimental)**
 
 カメラに映った物体を自動でマークし、**物体ID / 色付きAR風枠 / 画像の自動切り出し / 非同期の認識結果 / 再登場時の結果再表示**を試すJavaScript SDKです。
 
@@ -22,7 +22,9 @@
 - 不確実な分類は unknown とし、材質は常に未確定。実機のモデル推論と精度は未検証。
 - 検出推論時間の中央値・p95を表示。性能改善の証明には実機比較が必要です。
 
-詳細: [V2.0 設計・ロードマップ](docs/V2-PLAN.md)
+**V2.0 の新方針:** Trash Samurai の利用方法を基準に、物体の位置検出・追跡・高速な再同定を三つの柱として改良します。詳細分類モデルは任意の実験機能とし、採用する検出器や特徴量は比較評価後に決定します。
+
+[改訂版 V2.0 設計・ロードマップ](docs/V2-PLAN.md)
 
 ## v0.4から継続する機能
 
@@ -137,7 +139,7 @@ npm test
 npm run build
 ~~~
 
-**Experimental / V2.0 Preview 1** — API and package design may evolve.
+**Experimental / V2.0 Preview 2** — API and package design may evolve.
 
 ## License
 
