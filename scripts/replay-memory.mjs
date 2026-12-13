@@ -1,0 +1,10 @@
+import { readFile,writeFile } from "node:fs/promises";
+import { replayMemory } from "../src/replay.js";
+import { fixtures } from "../benchmark/memory-fixtures.js";
+const path=process.argv[2];
+const sequences=path?[JSON.parse(await readFile(path,"utf8"))]:fixtures;
+const results=[];
+for(const sequence of sequences)results.push(await replayMemory(sequence));
+const report={version:1,source:path?"user-supplied precomputed observation replay":"synthetic descriptors; not real device accuracy",results};
+console.log(JSON.stringify(report,null,2));
+if(!path)await writeFile("memory-baseline.json",JSON.stringify(report,null,2));

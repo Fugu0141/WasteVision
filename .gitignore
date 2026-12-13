@@ -5,3 +5,16 @@ public/wasm/
 public/models/*.tflite
 *.log
 public/models/*.task
+public/decision-wasm/
+public/models/*.litertlm
+benchmark-smoke.json
+evaluation-data/
+taco-pilot-report.json
+
+__pycache__/
+memory-baseline.json
+taco-pilot-report-max5.json
+trash-detection-smoke.json
+sequence-smoke.json
+taco-sequence-report.json
+model-selection-smoke.json

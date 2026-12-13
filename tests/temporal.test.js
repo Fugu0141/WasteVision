@@ -43,3 +43,12 @@ test("center bias and Japanese display labels",()=>{
  assert.equal(getObjectDisplayName("bottle"),"ボトル");
  assert.equal(getObjectDisplayName("bottle","en"),"bottle");
 });
+
+test("class-agnostic mode confirms a stable object even when detector labels flicker",()=>{
+  const stabilizer=createTemporalStabilizer({minObservations:3,windowSize:5,classAgnostic:true});
+  const detection=object=>({object,objectConfidence:.9,boundingBox:{x:0,y:0,width:100,height:100}});
+  assert.equal(stabilizer.update([detection("bottle")]).length,0);
+  assert.equal(stabilizer.update([detection("cup")]).length,0);
+  const stable=stabilizer.update([detection("bowl")]);
+  assert.equal(stable.length,1);assert.equal(stable[0].object,"bowl");assert.equal(stable[0].stability.observations,3);
+});

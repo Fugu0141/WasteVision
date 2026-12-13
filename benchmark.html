@@ -1,0 +1,16 @@
+<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WasteVision benchmark</title><link rel="stylesheet" href="./demo/style.css"></head>
+<body><main class="layout"><header class="heading"><p class="eyebrow">WASTEVISION V2.0 PREVIEW</p><h1>Model benchmark</h1><p>同一のローカル画像で物体検出を比較します。TACOのごみ位置再現率、COCOクラス評価、Trash Samurai向け対象物検出に対応。画像はアップロードしません。</p></header>
+<section class="info-card">
+<p><label for="manifest">評価用JSONマニフェスト</label> <input id="manifest" type="file" accept=".json,application/json"></p>
+<p><label for="images">画像（複数選択）</label> <input id="images" type="file" accept="image/*" multiple></p>
+<p><label for="detectorSelect">物体検出モデル</label> <select id="detectorSelect"></select></p>
+<div class="decision-control"><label for="detailMode">詳細認識モデル（任意・WebGPU）</label><select id="detailMode"></select><input id="detail" type="file" accept=".litertlm" hidden aria-label="手元の詳細認識モデル"><p class="note" id="detailNotice"></p></div>
+<p><label for="split">Trash Samurai 評価分割</label> <select id="split"><option value="validation">validation（調整用）</option><option value="test">test（最終評価用）</option><option value="train">train</option></select></p>
+<p><label for="threshold">Trash Samurai 検出しきい値（最大5枠）</label> <input id="threshold" type="number" min="0" max="1" step="0.05" value="0.4"></p>
+<p><label for="proposalBudget">TACO 候補上限</label> <select id="proposalBudget"><option value="8">8（従来比較）</option><option value="5">5（アプリ相当の上限）</option></select></p>
+<p class="note">詳細認識は detailLabel を付けた切り出し済み画像だけで評価します。実行中はタブを表示したままにしてください。</p>
+<button id="run">比較を実行</button> <button id="save" disabled>JSONを保存</button>
+<p id="status" role="status">データセットを選択してください。</p></section>
+<section class="info-card memory-panel"><h2>結果</h2><pre id="output">—</pre></section>
+<footer><a href="./sequence.html">画像列・再認識評価</a><a href="./">スキャナーへ戻る</a><a href="https://github.com/Fugu0141/WasteVision/blob/v2.0-preview/docs/BENCHMARK.md">評価手順</a></footer>
+</main><script type="module" src="./benchmark/main.js"></script></body></html>

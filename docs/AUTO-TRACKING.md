@@ -1,6 +1,6 @@
 # WasteVision v0.4 — AR Tracking and Asynchronous Object Metadata
 
-Status: implemented prototype. Automated tests and deployment verify code
+Status: implemented prototype, updated in V2.0 RC1. See [release candidate notes](V2-RC1.md). Automated tests and deployment verify code
 integrity; no measured physical object re-ID accuracy or phone benchmark yet.
 
 ## 1. Core idea
@@ -54,11 +54,11 @@ the stored descriptors and JSON.
 - src/appearance.js: 9x8 RGB sampling, channel histograms, luminance hash,
   aspect ratio and JPEG cropping. This is deliberately a cheap descriptor,
   not a learned image embedding.
-- src/identity.js: bounded registry, same-frame IoU association, conservative
-  appearance-only re-ID, persistent metadata store and ID lifecycle.
+- src/identity.js: bounded registry, short-motion prediction, globally ranked spatial association, conservative
+  multi-view appearance re-ID, persistent metadata store and ID lifecycle.
 - src/extensions/auto-recognition.js: optional async callback adapter,
   max 2 concurrent analyses, AbortSignal, onCrop, onUpdate, attach, pause,
-  clear and dispose.
+  clear, retry and dispose.
 - src/overlay.js: drawTrackedOverlay (yellow/cyan/green/etc.)
 - demo/main.js: real-time demonstration. **Demo analyzer is a delayed copy
   of the local detector label**, NOT a cloud call or an independent AI.
@@ -95,6 +95,7 @@ function scannerResult({detections}) {
 }
 engine.pause();      // camera stopped, keep ID memory + in-flight reply
 engine.attach(id,{label:"confirmed"});  // attach response externally
+engine.retry(id);    // explicitly retry unresolved/failed analysis on next observation
 engine.clear();      // delete records, abort outstanding requests
 engine.dispose();    // release outstanding work
 ~~~

@@ -10,7 +10,7 @@
   <body>
     <main class="layout">
       <header class="heading">
-        <p class="eyebrow">WASTEVISION / EXPERIMENTAL v0.4</p>
+        <p class="eyebrow">WASTEVISION / V2.0 PREVIEW 3</p>
         <h1>See waste differently.</h1>
         <p>物体を自動でマークし、色とIDで追跡。画像の自動切り出しと非同期の結果紐づけを試します。</p>
       </header>
@@ -23,12 +23,16 @@
         </div>
         <div class="controls">
           <label class="mode-control" for="modelMode">
-            認識モード
-            <select id="modelMode">
-              <option value="lite2" selected>高精度（Lite2）</option>
-              <option value="lite0">軽量・高速（Lite0）</option>
-            </select>
+            物体検出モデル
+            <select id="modelMode" aria-label="物体検出モデル"></select>
           </label>
+          <div class="decision-control">
+            <label for="detailMode">詳細認識（任意 · WebGPU）</label>
+            <select id="detailMode"></select>
+            <input id="decisionModel" type="file" accept=".litertlm" aria-label="手元の詳細認識モデル" hidden />
+            <p class="note" id="detailNotice"></p>
+            <p class="note"><a href="https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm" target="_blank" rel="noopener noreferrer">公式モデル配布元</a></p>
+          </div>
           <button id="start" type="button">カメラを開始</button>
           <button id="stop" type="button" disabled>停止</button>
           <p id="status" role="status" aria-live="polite">準備完了。開始を押してください。</p>
@@ -40,6 +44,7 @@
           <p id="primary" aria-live="polite" class="primary">スキャン待ち</p>
           <p class="hint">ローカル物体検出のラベルです。外部AIによる名前の確定ではありません。</p>
           <h2>検出した物体</h2>
+          <p id="performance" class="note">推論時間: —</p>
           <ul id="results"><li>検出待ち</li></ul>
           <p class="note">黄＝観測中、青＝非同期応答待ち、緑＝記録済み。色付き枠は画面内の追跡用で、実物の同一性を保証するものではありません。</p>
         </div>
@@ -60,13 +65,15 @@
           <p id="cropInfo" class="note">物体が安定して検出されると、自動でその領域だけを切り出します。</p>
         </div>
         <p class="note">
-          現在の非同期応答は動作確認用です。ローカル検出ラベルを約1秒後に返すだけで、別のAIによる精度改善ではありません。
-          外部の解析関数は任意で差し替えられます。画像は自動アップロードしません。
+          詳細モデル未選択時は物体検出のラベルのみ記録します。モデル選択時は切り出し画像を端末内で分類します。判定は候補であり、材質・分別区分は確定しません。
+          過去の記録は再利用されるため、モデルを変更して比較する場合は「記録を消去」を押してください。画像は自動アップロードしません。
         </p>
         <p class="note">同じ見た目の別の物体は取り違える可能性があります。大きさは画像内の画素値で、材質は未確定です。</p>
       </section>
       <footer>
         <p>AR風ID追跡 / 自動切り出し / ローカル記憶 / 材質判定は未実装。</p>
+        <a href="./benchmark.html">モデル性能比較</a>
+        <a href="./sequence.html">画像列・再認識評価</a>
         <a href="./camera-test.html">カメラだけを診断する</a>
         <a href="https://github.com/Fugu0141/WasteVision">GitHub Repository</a>
       </footer>

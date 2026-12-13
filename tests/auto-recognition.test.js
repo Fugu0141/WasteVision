@@ -64,3 +64,38 @@ test("dispose aborts pending analyze and ignores late result",async()=>{
  await tick();
  assert.equal(pipeline.registry.get(id).metadata,null);
 });
+
+test("short disappearance of a known object does not trigger another crop or analysis",async()=>{
+ let calls=0,crops=0;
+ const pipeline=createAutoRecognition({video:{},sample:()=>desc,
+   capture:async()=>{crops++;return {blob:new Blob(["jpg"])};},
+   analyze:async()=>{calls++;return {label:"known"};}});
+ for(let i=0;i<3;i++)pipeline.ingest(detect);
+ await tick();
+ const id=pipeline.visible[0].id;
+ pipeline.ingest([]);
+ const moved=[{...detect[0],boundingBox:{x:400,y:2,width:80,height:90}}];
+ for(let i=0;i<4;i++)pipeline.ingest(moved);
+ await tick();
+ assert.equal(pipeline.visible[0].id,id);
+ assert.equal(crops,1);assert.equal(calls,1);
+ pipeline.dispose();
+});
+
+test("failed analysis is retried with cooldown and bounded attempts",async()=>{
+  let time=0,calls=0;
+  const pipeline=createAutoRecognition({video:{},sample:()=>desc,
+    capture:async()=>({blob:new Blob(["jpg"])}),
+    analyze:async()=>{calls++;return null;},
+    maxAttempts:2,retryDelayMs:1000,now:()=>time});
+  for(let i=0;i<3;i++)pipeline.ingest(detect);
+  await tick();const id=pipeline.visible[0].id;
+  assert.equal(calls,1);assert.equal(pipeline.visible[0].status,"unresolved");
+  time=900;pipeline.ingest(detect);await tick();assert.equal(calls,1);
+  time=1000;pipeline.ingest(detect);await tick();assert.equal(calls,2);
+  time=10000;for(let i=0;i<6;i++)pipeline.ingest(detect);await tick();assert.equal(calls,2);
+  assert.equal(pipeline.visible[0].id,id);
+  assert.equal(pipeline.retry(id),true);
+  pipeline.ingest(detect);await tick();assert.equal(calls,3);
+  pipeline.dispose();
+});
